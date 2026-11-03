@@ -220,6 +220,7 @@ static void game_abort_fake(void) {
 static struct {
   void *key;
   EGLDisplay dpy; EGLSurface draw, read; EGLContext ctx;
+  unsigned context_retired, draw_retired, read_retired;
   GLuint framebuffer;
   GLint viewport[4];
   GLuint program;
@@ -236,6 +237,9 @@ static struct {
 } g_mc[MC_SLOTS];
 static __thread int g_mc_tls_slot = -1;
 static __thread void *g_mc_tls_key;
+/* Serialize registry publication only on real EGL lifetime changes. The
+ * driver call is outside this lock; normal GL tracking and dedup stay lock-free. */
+static pthread_mutex_t g_mc_registry_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 static inline void *mc_thread_key(void) {
   void *p;
@@ -245,12 +249,13 @@ static inline void *mc_thread_key(void) {
 
 static int mc_current_slot(void) {
   void *key = mc_thread_key();
+  if (!key) return -1;
   const int cached = g_mc_tls_slot;
   if (g_mc_tls_key == key && cached >= 0 && cached < MC_SLOTS &&
-      g_mc[cached].key == key)
+      __atomic_load_n(&g_mc[cached].key, __ATOMIC_ACQUIRE) == key)
     return cached;
   for (int i = 0; i < MC_SLOTS; i++)
-    if (g_mc[i].key == key) {
+    if (__atomic_load_n(&g_mc[i].key, __ATOMIC_ACQUIRE) == key) {
       g_mc_tls_key = key;
       g_mc_tls_slot = i;
       return i;
@@ -1590,6 +1595,7 @@ typedef struct {
 } GLFallbackProgram;
 
 static GLFallbackProgram gl_fallback_programs[GL_FALLBACK_PROGRAM_SLOTS];
+static pthread_mutex_t gl_fallback_registry_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 static GLuint gl_diag_compile_fallback_shader(GLenum type,
                                                const char *source) {
@@ -1613,19 +1619,26 @@ static GLuint gl_diag_compile_fallback_shader(GLenum type,
 
 static GLFallbackProgram *gl_diag_get_fallback_program(void) {
   const EGLContext context = eglGetCurrentContext();
+  if (context == EGL_NO_CONTEXT) return NULL;
+  for (int i = 0; i < GL_FALLBACK_PROGRAM_SLOTS; i++)
+    if (__atomic_load_n(&gl_fallback_programs[i].context, __ATOMIC_ACQUIRE) == context &&
+        __atomic_load_n(&gl_fallback_programs[i].attempted, __ATOMIC_ACQUIRE))
+      return &gl_fallback_programs[i];
+  pthread_mutex_lock(&gl_fallback_registry_mutex);
   GLFallbackProgram *entry = NULL;
   for (int i = 0; i < GL_FALLBACK_PROGRAM_SLOTS; i++) {
-    if (gl_fallback_programs[i].context == context)
+    if (gl_fallback_programs[i].context == context && gl_fallback_programs[i].attempted) {
+      pthread_mutex_unlock(&gl_fallback_registry_mutex);
       return &gl_fallback_programs[i];
+    }
     if (!entry && gl_fallback_programs[i].context == EGL_NO_CONTEXT)
       entry = &gl_fallback_programs[i];
   }
-  if (!entry)
+  if (!entry) {
+    pthread_mutex_unlock(&gl_fallback_registry_mutex);
     return NULL;
-  entry->context = context;
-  if (entry->attempted)
-    return entry;
-  entry->attempted = 1;
+  }
+  __atomic_store_n(&entry->context, context, __ATOMIC_RELEASE);
 
   static const char vertex_source[] =
       "#version 300 es\n"
@@ -1664,6 +1677,8 @@ static GLFallbackProgram *gl_diag_get_fallback_program(void) {
       glDeleteShader(vertex);
     if (fragment)
       glDeleteShader(fragment);
+    __atomic_store_n(&entry->attempted, 1, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&gl_fallback_registry_mutex);
     return entry;
   }
   const GLuint program = glCreateProgram();
@@ -1694,6 +1709,8 @@ static GLFallbackProgram *gl_diag_get_fallback_program(void) {
   }
   glDeleteShader(vertex);
   glDeleteShader(fragment);
+  __atomic_store_n(&entry->attempted, 1, __ATOMIC_RELEASE);
+  pthread_mutex_unlock(&gl_fallback_registry_mutex);
   return entry;
 }
 
@@ -1703,7 +1720,7 @@ static int gl_diag_draw_fallback(GLenum mode, unsigned int curve) {
     return 0;
   const int slot = mc_current_slot();
   GLint saved_program = slot >= 0 ? (GLint)g_mc[slot].program : 0;
-  if (slot < 0)
+  if (slot < 0 || !saved_program)
     glGetIntegerv(GL_CURRENT_PROGRAM, &saved_program);
   glUseProgram(entry->program);
   if (!entry->uniforms_initialized ||
@@ -2987,10 +3004,15 @@ static EGLBoolean eglChooseConfig_compat(EGLDisplay dpy,
   return result;
 }
 
+static void gl_forget_context(EGLContext ctx);
+
 static EGLContext eglCreateContext_compat(EGLDisplay dpy, EGLConfig config,
                                           EGLContext share,
                                           const EGLint *attribs) {
   EGLContext context = eglCreateContext(dpy, config, share, attribs);
+  /* Creation proves this is a new object even if EGL recycled its handle.
+   * Also cover a retired context that was outside the bounded thread table. */
+  if (context != EGL_NO_CONTEXT) gl_forget_context(context);
   debugPrintf("eglCreateContext(dpy=%p config=%p share=%p version=%d) -> %p "
               "err=%x\n",
               dpy, config, share,
@@ -3037,6 +3059,23 @@ static EGLSurface eglCreatePbufferSurface_compat(EGLDisplay dpy,
   return (EGLSurface)pbuffer;
 }
 
+static void gl_forget_context(EGLContext ctx) {
+  if (ctx == EGL_NO_CONTEXT) return;
+  /* No registered owner is current here. EGL, not this wrapper, destroys
+   * objects; dropping keys also allows a recycled handle to compile anew. */
+  pthread_mutex_lock(&gl_fallback_registry_mutex);
+  for (unsigned i = 0; i < GL_FALLBACK_PROGRAM_SLOTS; ++i) {
+    GLFallbackProgram *entry = &gl_fallback_programs[i];
+    if (entry->context != ctx) continue;
+    __atomic_store_n(&entry->context, EGL_NO_CONTEXT, __ATOMIC_RELEASE);
+    memset((unsigned char *)entry + sizeof(entry->context), 0,
+           sizeof(*entry) - sizeof(entry->context));
+  }
+  pthread_mutex_unlock(&gl_fallback_registry_mutex);
+  nx_upload_forget(&gl_upload_budget,(uintptr_t)ctx);
+  overlay_context_destroyed(ctx);
+}
+
 static EGLBoolean eglMakeCurrent_dedup(EGLDisplay dpy, EGLSurface draw,
                                        EGLSurface read, EGLContext ctx) {
   EGLSurface real_draw = draw;
@@ -3045,13 +3084,15 @@ static EGLBoolean eglMakeCurrent_dedup(EGLDisplay dpy, EGLSurface draw,
   if (mapped_pbuffer)
     real_draw = real_read = EGL_NO_SURFACE;
   void *key = mc_thread_key();
-  int slot = -1, freeslot = -1;
+  int slot = -1;
   for (int i = 0; i < MC_SLOTS; i++) {
-    if (g_mc[i].key == key) { slot = i; break; }
-    if (!g_mc[i].key && freeslot < 0) freeslot = i;
+    if (__atomic_load_n(&g_mc[i].key, __ATOMIC_ACQUIRE) == key) { slot = i; break; }
   }
   if (slot >= 0 && g_mc[slot].dpy == dpy && g_mc[slot].draw == real_draw &&
       g_mc[slot].read == real_read && g_mc[slot].ctx == ctx &&
+      !__atomic_load_n(&g_mc[slot].context_retired, __ATOMIC_ACQUIRE) &&
+      !__atomic_load_n(&g_mc[slot].draw_retired, __ATOMIC_ACQUIRE) &&
+      !__atomic_load_n(&g_mc[slot].read_retired, __ATOMIC_ACQUIRE) &&
       eglGetCurrentContext() == ctx)
     return EGL_TRUE;
 
@@ -3076,30 +3117,64 @@ static EGLBoolean eglMakeCurrent_dedup(EGLDisplay dpy, EGLSurface draw,
       gl_log_context_once(ctx);
     gl_state_cache_reset(); // context/surface changed -> GL state cache is stale
     memset(roof_uniforms, 0, sizeof(roof_uniforms));
-    if (slot < 0) slot = (freeslot >= 0) ? freeslot : 0;
-    g_mc[slot].key = key; g_mc[slot].dpy = dpy;
-    g_mc[slot].draw = real_draw; g_mc[slot].read = real_read;
-    g_mc[slot].ctx = ctx;
+    /* Another first-bind thread can finish the driver call in parallel.
+     * Re-scan and claim while locked, rather than both publishing the same
+     * formerly free slot. A full table loses tracking, never another owner. */
+    pthread_mutex_lock(&g_mc_registry_mutex);
+    EGLContext retired = EGL_NO_CONTEXT;
+    slot = -1;
+    int empty = -1;
+    for (int i = 0; i < MC_SLOTS; i++) {
+      const void *owner = __atomic_load_n(&g_mc[i].key, __ATOMIC_ACQUIRE);
+      if (owner == key) { slot = i; break; }
+      if (!owner && empty < 0) empty = i;
+    }
+    if (slot < 0 && ctx != EGL_NO_CONTEXT) slot = empty;
+    if (slot >= 0) {
+      if (g_mc[slot].context_retired && g_mc[slot].ctx != ctx)
+        retired = g_mc[slot].ctx;
+      if (g_mc[slot].ctx != ctx || !g_mc[slot].key || ctx == EGL_NO_CONTEXT) {
+        __atomic_store_n(&g_mc[slot].key, NULL, __ATOMIC_RELEASE);
+        memset((unsigned char *)&g_mc[slot] + sizeof(g_mc[slot].key), 0,
+               sizeof(g_mc[slot]) - sizeof(g_mc[slot].key));
+      }
+      if (ctx != EGL_NO_CONTEXT) {
+        if (g_mc[slot].draw != real_draw) g_mc[slot].draw_retired = 0;
+        if (g_mc[slot].read != real_read) g_mc[slot].read_retired = 0;
+        g_mc[slot].dpy = dpy;
+        g_mc[slot].draw = real_draw; g_mc[slot].read = real_read;
+        g_mc[slot].ctx = ctx;
+        __atomic_store_n(&g_mc[slot].key, key, __ATOMIC_RELEASE);
+      } else slot = -1;
+    }
+    if (retired != EGL_NO_CONTEXT) {
+      for (int i = 0; i < MC_SLOTS; i++)
+        if (g_mc[i].key && g_mc[i].ctx == retired) { retired = EGL_NO_CONTEXT; break; }
+    }
+    pthread_mutex_unlock(&g_mc_registry_mutex);
     g_mc_tls_key = key;
     g_mc_tls_slot = slot;
+    if (retired != EGL_NO_CONTEXT) gl_forget_context(retired);
   }
   return r;
 }
 
 static EGLBoolean eglDestroyContext_cache(EGLDisplay dpy, EGLContext ctx) {
-  memset(roof_uniforms, 0, sizeof(roof_uniforms));
-  for (int i = 0; i < MC_SLOTS; i++) {
-    if (g_mc[i].ctx == ctx) {
-#ifdef NEAR_CAMERA_TRACE
-      memset(&gpu_probes[i],0,sizeof(gpu_probes[i]));
-#endif
-      memset(&g_mc[i], 0, sizeof(g_mc[i]));
-    }
-  }
   const EGLBoolean result = eglDestroyContext(dpy, ctx);
   if (result) {
-    nx_upload_forget(&gl_upload_budget,(uintptr_t)ctx);
-    overlay_context_destroyed(ctx);
+    memset(roof_uniforms, 0, sizeof(roof_uniforms));
+    /* Successful destruction is deferred by EGL while a context is current.
+     * Keep its compositor metadata/resources usable until its owner releases
+     * it; also stop suppressing subsequent driver calls on retired handles. */
+    int current = eglGetCurrentContext() == ctx;
+    pthread_mutex_lock(&g_mc_registry_mutex);
+    for (int i = 0; i < MC_SLOTS; i++) {
+      if (!g_mc[i].key || g_mc[i].ctx != ctx) continue;
+      current = 1;
+      __atomic_store_n(&g_mc[i].context_retired, 1u, __ATOMIC_RELEASE);
+    }
+    pthread_mutex_unlock(&g_mc_registry_mutex);
+    if (!current) gl_forget_context(ctx);
   }
   debugPrintf("eglDestroyContext(dpy=%p ctx=%p) -> %d\n", dpy, ctx, result);
   return result;
@@ -3111,13 +3186,20 @@ static EGLBoolean eglDestroySurface_cache(EGLDisplay dpy, EGLSurface surface) {
     free(pbuffer);
     return EGL_TRUE;
   }
-  for (int i = 0; i < MC_SLOTS; i++) {
-    if (g_mc[i].draw == surface || g_mc[i].read == surface)
-      memset(&g_mc[i], 0, sizeof(g_mc[i]));
-  }
-  if (surface == main_window_surface)
-    main_window_surface = EGL_NO_SURFACE;
   const EGLBoolean result = eglDestroySurface(dpy, surface);
+  if (result) {
+    pthread_mutex_lock(&g_mc_registry_mutex);
+    for (int i = 0; i < MC_SLOTS; i++) {
+      if (!g_mc[i].key) continue;
+      if (g_mc[i].draw == surface)
+        __atomic_store_n(&g_mc[i].draw_retired, 1u, __ATOMIC_RELEASE);
+      if (g_mc[i].read == surface)
+        __atomic_store_n(&g_mc[i].read_retired, 1u, __ATOMIC_RELEASE);
+    }
+    pthread_mutex_unlock(&g_mc_registry_mutex);
+    if (surface == main_window_surface)
+      main_window_surface = EGL_NO_SURFACE;
+  }
   debugPrintf("eglDestroySurface(dpy=%p surface=%p) -> %d\n",
               dpy, surface, result);
   return result;

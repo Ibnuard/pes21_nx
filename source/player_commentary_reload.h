@@ -44,7 +44,7 @@ typedef struct {
 
 enum {
   PC_RELOAD_IDLE=0, PC_RELOAD_PREPARING=1, PC_RELOAD_WAITING=2,
-  PC_RELOAD_TERMINAL=3, PC_RELOAD_DRAINING=4
+  PC_RELOAD_TERMINAL=3, PC_RELOAD_DRAINING=4, PC_RELOAD_PRIOR_WAIT=5
 };
 enum {
   PC_RELOAD_MOUNT_SELECTED=1, PC_RELOAD_MOUNT_V53=2,
@@ -57,9 +57,34 @@ enum {
   PC_RELOAD_REASON_MOUNT_FAILED=6, PC_RELOAD_REASON_MOUNT_MISSING=7,
   PC_RELOAD_REASON_MOUNT_ID=8, PC_RELOAD_REASON_TIMEOUT=9,
   PC_RELOAD_REASON_CANCELLED=10, PC_RELOAD_REASON_STALE_PLAY=11,
-  PC_RELOAD_REASON_DISPATCH_FAILED=12, PC_RELOAD_REASON_PRIOR_LOAD_BUSY=13
+  PC_RELOAD_REASON_DISPATCH_FAILED=12, PC_RELOAD_REASON_PRIOR_LOAD_BUSY=13,
+  PC_RELOAD_REASON_PRIOR_LOAD_TIMEOUT=14
 };
 enum { PC_RELOAD_REJECTED=-1, PC_RELOAD_BLOCKED=0, PC_RELOAD_STARTED=1 };
+
+/* Human-facing recovery text; native mount/identity failures remain blocked. */
+static inline const char *pc_reload_reason_message(uint32_t reason) {
+  switch (reason) {
+  case PC_RELOAD_REASON_PRIOR_LOAD_TIMEOUT:
+    return "The initial commentary load did not finish. Return to the main menu and try Kick Off again.";
+  case PC_RELOAD_REASON_TIMEOUT:
+    return "Commentary loading timed out. Return to the main menu and try Kick Off again.";
+  case PC_RELOAD_REASON_PREPARE_FAILED:
+    return "Commentary assets could not be prepared. Recopy FootballNX.assets from the matching update, then restart the game.";
+  case PC_RELOAD_REASON_LOADER_UNAVAILABLE:
+  case PC_RELOAD_REASON_REQUEST_UNAVAILABLE:
+    return "The commentary loader is unavailable. Restart the game and try Kick Off again.";
+  case PC_RELOAD_REASON_MOUNT_MISSING:
+  case PC_RELOAD_REASON_MOUNT_FAILED:
+  case PC_RELOAD_REASON_MOUNT_ID:
+  case PC_RELOAD_REASON_DISPATCH_FAILED:
+    return "Commentary could not be loaded safely. Check the base game's English commentary files, then restart the game.";
+  case PC_RELOAD_REASON_PRIOR_LOAD_BUSY:
+    return "Commentary is still loading. Wait a moment and try Kick Off again.";
+  default:
+    return "Kick Off was not started. Return to the main menu and try again.";
+  }
+}
 
 typedef struct {
   /* Callbacks except native mount borrow/report/release run on the serialized
@@ -102,6 +127,10 @@ typedef struct {
  * begin/tick/cancel are game-thread serialized. borrow/report/release are the
  * only cross-thread APIs; a ticket pins the immutable preparation until release.
  * Root owns each fresh per-mount copy and all of its mounted header/lookup rows.
+ * A busy startup/language load is waited on without borrowing, replacing or
+ * cancelling that native request. Both that wait and our own mount wait are
+ * bounded separately by timeout_ms. Cancellation before our request issues
+ * needs no drain. No new native queue or simultaneous request is invented.
  * STARTED owns exactly one release_loading callback (possibly synchronous on
  * rejection). BLOCKED/REJECTED acquire no intent/loading ownership: the caller
  * must keep/restore its usable hub and must not dispatch a duplicate Play. */

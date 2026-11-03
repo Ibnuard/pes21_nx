@@ -63,7 +63,7 @@ void mo_http_perform(const MoHttpRequest *q,MoHttpResponse *r){
       add_header(&headers,"X-FNX-Online-Version: " MANAGER_ONLINE_VERSION)&&
       add_header(&headers,"X-FNX-Catalog-Hash: " MANAGER_ONLINE_CATALOG)&&
       add_header(&headers,"X-FNX-API-Schema: 1")&&
-      add_header(&headers,"X-FNX-Client-Build: fnx-online-v122");
+      add_header(&headers,"X-FNX-Client-Build: fnx-online-v126");
   if(q->environment)headers_ok=headers_ok&&add_header(&headers,q->environment==2?"X-FNX-Environment: TEST":"X-FNX-Environment: PRODUCTION");
   if(q->access[0]){snprintf(bearer,sizeof(bearer),"Authorization: Bearer %s",q->access);headers_ok=headers_ok&&add_header(&headers,bearer);}
   if(q->key[0]){snprintf(idempotency,sizeof(idempotency),"Idempotency-Key: %s",q->key);headers_ok=headers_ok&&add_header(&headers,idempotency);}

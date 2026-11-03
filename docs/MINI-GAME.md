@@ -1,7 +1,13 @@
 # MINI-GAME
 
 Tanggal: 9 Oktober 2026  
-Status: konsep untuk pengembangan berikutnya; belum diimplementasikan.
+Status: konsep mode kartu; Mini Soccer sudah memiliki prototipe eksperimen
+offline v127, belum tervalidasi melalui pertandingan lengkap di Switch.
+
+Implementasi Mini Soccer dan batas pengujiannya dicatat di
+[MINI_SOCCER_EXPERIMENT_V127.md](MINI_SOCCER_EXPERIMENT_V127.md).
+Prototipe memakai 6v6 dengan luas lapangan separuh, formasi tetap 2–2–1,
+dan pilihan build terpisah. Pembahasan mode kartu di bawah tetap berupa konsep.
 
 Arah diskusi terbaru pada 26 Oktober 2026 adalah Manager League online
 asinkron: siklus mingguan 3 hari daftar + 3 hari pertandingan + 1 hari penutupan,

@@ -36,8 +36,10 @@ typedef int EGLBoolean, EGLint;
 static __thread void *thread_key, *current_context;
 static __thread int g_mc_tls_slot;
 static __thread void *g_mc_tls_key;
+static pthread_mutex_t g_mc_registry_mutex = PTHREAD_MUTEX_INITIALIZER;
 static struct {
   void *key; EGLDisplay dpy; EGLSurface draw,read; EGLContext ctx;
+  unsigned context_retired,draw_retired,read_retired;
   GLuint program;
 } g_mc[MC_SLOTS];
 static __thread struct {int have_prog;GLuint prog;} glc;
@@ -62,6 +64,7 @@ static EGLint eglGetError(void) {egl_error_reads++;return EGL_SUCCESS;}
 static void gl_log_context_once(EGLContext c) {(void)c;}
 static void debugPrintf(const char *f,...) {(void)f;}
 static void gl_state_cache_reset(void) {context_resets++;memset(&glc,0,sizeof(glc));}
+static void gl_forget_context(EGLContext ctx) {(void)ctx;}
 static int pes_controller_stadium_is_day(void) {return 1;}
 static int pes_controller_roof_shadow_enabled(void) {return enabled;}
 static int pes_controller_night_lighting_balance_enabled(void) {return 0;}

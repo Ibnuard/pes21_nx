@@ -6,6 +6,12 @@ static inline int stadium_shell_member(const char *name) {
   if (!name || !*name || !strncmp(name, "st029_pitch", 11)) return 0;
   return !strncmp(name, "st029_", 6) || !strncmp(name, "pitch_side", 10);
 }
+/* Separate from the normal shell policy: full stadiums keep their billboards.
+ * Exact native AM1 mesh names only; never match generic goal/flag substrings. */
+static inline int stadium_mini_residue(const char *name) {
+  return name && (!strcmp(name, "mobile_bill_myclub") || !strcmp(name, "frame") ||
+      !strcmp(name, "light_ad"));
+}
 /* Stable IDs; installed menu indices are resolved by the runtime registry. */
 #define NX_STADIUM_COUNT 14u
 typedef struct {

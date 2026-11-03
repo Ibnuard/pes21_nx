@@ -600,6 +600,7 @@ uint32_t pes_controller_custom_video_settings_focus(void);
 const char *pes_controller_custom_video_settings_label(uint32_t index);
 const char *pes_controller_custom_video_settings_value(uint32_t index);
 int pes_controller_custom_info_popup_active(void);
+int pes_controller_mini_soccer_rules_active(void);
 int pes_controller_pause_stat(uint32_t side, uint32_t row, uint32_t *value);
 int pes_controller_pause_score(uint32_t side, uint32_t *value);
 int pes_controller_live_gameplan_active(void);

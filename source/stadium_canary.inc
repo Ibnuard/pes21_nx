@@ -39,12 +39,18 @@ static void stadium_canary_note(const char *text) {
 }
 
 uint32_t pes_controller_stadium_catalog_count(void) {
+#if PES_MINI_SOCCER_EXPERIMENT
+  if (mini_soccer_active()) return 1u;
+#endif
   return stadium_canary_installed ? stadium_available_count : 1u;
 }
 static uint32_t stadium_catalog_id(uint32_t index) {
   return index < pes_controller_stadium_catalog_count() ? stadium_available[index] : 0;
 }
 const char *pes_controller_stadium_catalog_label(uint32_t index) {
+#if PES_MINI_SOCCER_EXPERIMENT
+  if (mini_soccer_active()) return "MINI ARENA";
+#endif
   return stadium_catalog_label(stadium_catalog_id(index));
 }
 uint32_t pes_controller_stadium_canary_active(void) {
@@ -81,10 +87,15 @@ static void *stadium_actor_component(void *actor) {
     return NULL;
   return component;
 }
+#include "mini_soccer_arena.inc"
 static void stadium_loaded_canary(void *loader) {
   const uint64_t started=scene_runtime_ms();
   scene_runtime_note("stadium","LoadedCall begin");
   stadium_loaded_original(loader);
+#if PES_MINI_SOCCER_EXPERIMENT
+  mini_soccer_pitch_stadium_loaded();
+  mini_soccer_check_setup();
+#endif
   const uint64_t native_done=scene_runtime_ms();
   scene_runtime_note("stadium","native LoadedCall returned");
   __atomic_store_n(&stadium_canary_active, 0, __ATOMIC_RELEASE);
@@ -94,9 +105,17 @@ static void stadium_loaded_canary(void *loader) {
   if (!actors.data || actors.num <= 0 || actors.num > 4096 ||
       actors.max < actors.num) {
     if (actors.data) stadium_engine_free(actors.data);
+#if PES_MINI_SOCCER_EXPERIMENT
+    if (mini_soccer_active()) fatal_error("MINI ARENA SETUP FAILED\n\nStadium actors are unavailable.");
+#endif
     return;
   }
   uint32_t requested = stadium_catalog_id(pes_controller_2p_prematch_hub_stadium_index());
+  const NxStadiumEntry *entry = &nx_stadium_catalog[requested];
+#if PES_MINI_SOCCER_EXPERIMENT
+  const int mini = mini_soccer_active();
+  if (mini) entry = &mini_arena_entry;
+#endif
   void *carrier = NULL, *carrier_actor = NULL;
   int previous_canary = 0;
   unsigned native_shells = 0, imported_shells = 0;
@@ -111,6 +130,12 @@ static void stadium_loaded_canary(void *loader) {
     if (!mesh || !stadium_object_name(mesh, name)) continue;
     if (stadium_shell_member(name)) ++native_shells;
     if (stadium_imported_mesh(name)) { previous_canary = 1; ++imported_shells; }
+#if PES_MINI_SOCCER_EXPERIMENT
+    if (mini_arena_mesh(name)) {
+      previous_canary = 1; ++imported_shells;
+      carrier = component; carrier_actor = actor;
+    }
+#endif
     if (!strcmp(name, "st029_b") || stadium_imported_mesh(name)) {
       carrier = component; carrier_actor = actor;
     }
@@ -122,17 +147,39 @@ static void stadium_loaded_canary(void *loader) {
       "requested=%u static_actors=%d native_shells=%u imported_shells=%u carrier=%u",
       requested, actors.num, native_shells, imported_shells, carrier != NULL);
   scene_runtime_note("stadium inventory", inventory);
-  if (!carrier || (!requested && !previous_canary)) {
+  if (!carrier || (!requested && !previous_canary
+#if PES_MINI_SOCCER_EXPERIMENT
+                   && !mini
+#endif
+                   )) {
+#if PES_MINI_SOCCER_EXPERIMENT
+    if (mini) fatal_error("MINI ARENA SETUP FAILED\n\nNative stadium carrier is unavailable.");
+#endif
     stadium_canary_note(requested
         ? "Imported stadium not applied: native shell carrier unavailable. Test with High quality."
         : "Konami stadium selected.");
     stadium_engine_free(actors.data); return;
   }
+#if PES_MINI_SOCCER_EXPERIMENT
+  if (mini && !mini_arena_carrier_valid(carrier)) {
+    stadium_engine_free(actors.data);
+    fatal_error("MINI ARENA SETUP FAILED\n\nThe stadium carrier has an unsupported transform.");
+    return;
+  }
+#endif
   const uint64_t asset_begin=scene_runtime_ms();
-  void *replacement = stadium_load_mesh(nx_stadium_catalog[requested].object);
+  void *replacement = stadium_load_mesh(entry->object);
+#if PES_MINI_SOCCER_EXPERIMENT
+  if (mini && !replacement) {
+    stadium_engine_free(actors.data);
+    fatal_error("MINI ARENA ASSET UNAVAILABLE\n\nInstall the matching MiniSoccer PAK and folder.");
+    return;
+  }
+#endif
   if (!replacement && previous_canary) {
     stadium_canary_note("Selected asset unavailable; restoring native stadium.");
     requested = 0;
+    entry = &nx_stadium_catalog[0];
     replacement = stadium_load_mesh(nx_stadium_catalog[0].object);
   }
   if (!replacement) {
@@ -155,6 +202,9 @@ static void stadium_loaded_canary(void *loader) {
       *(void **)((char *)carrier + 0x5b0) != replacement) {
     stadium_reregister_end(registration);
     stadium_canary_note("Stadium replacement rejected by native component.");
+#if PES_MINI_SOCCER_EXPERIMENT
+    if (mini) fatal_error("MINI ARENA SETUP FAILED\n\nNative mesh replacement was rejected.");
+#endif
     stadium_engine_free(actors.data); return;
   }
   // Release queues GPU work. Finish it before native LOD destructors free the
@@ -180,11 +230,26 @@ static void stadium_loaded_canary(void *loader) {
     if (!component) continue;
     void *mesh = *(void **)((char *)component + 0x5b0);
     char name[96];
-    if (mesh && stadium_object_name(mesh, name) && stadium_shell_member(name))
-      stadium_hide_actor(actor, requested != 0);
+    if (!mesh || !stadium_object_name(mesh, name)) continue;
+#if PES_MINI_SOCCER_EXPERIMENT
+    if (stadium_mini_residue(name)) {
+      stadium_hide_actor(actor, mini);
+      continue;
+    }
+#endif
+    if (stadium_shell_member(name))
+      stadium_hide_actor(actor, requested != 0
+#if PES_MINI_SOCCER_EXPERIMENT
+                         || mini
+#endif
+                         );
   }
   stadium_engine_free(actors.data);
-  __atomic_store_n(&stadium_canary_active, requested, __ATOMIC_RELEASE);
+  __atomic_store_n(&stadium_canary_active,
+#if PES_MINI_SOCCER_EXPERIMENT
+                   mini ? 0u :
+#endif
+                   requested, __ATOMIC_RELEASE);
   char timing[160];
   snprintf(timing,sizeof(timing),"load ms: native=%llu actors=%llu asset=%llu apply=%llu replaced=%d",
       (unsigned long long)(native_done-started),
@@ -193,7 +258,7 @@ static void stadium_loaded_canary(void *loader) {
       (unsigned long long)(scene_runtime_ms()-asset_done),mesh_changed);
   scene_runtime_note("stadium",timing);
   snprintf(timing,sizeof(timing),"%s applied; mesh=%s caches=%s",
-      stadium_catalog_label(requested),nx_stadium_catalog[requested].mesh,
+      entry->label,entry->mesh,
       cleared_lods ? "released" : "retained");
   stadium_canary_note(timing);
 }
@@ -207,7 +272,9 @@ static void install_stadium_canary(so_module *module) {
     fclose(package);
     stadium_available[stadium_available_count++] = id;
   }
+#if !PES_MINI_SOCCER_EXPERIMENT
   if (stadium_available_count == 1) return;
+#endif
   const char *root_symbol =
       "_ZN6AActor23execK2_GetRootComponentEP7UObjectR6FFramePv";
   const char *mesh_symbol =

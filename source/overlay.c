@@ -1,5 +1,6 @@
 #include "gameplan_layout.h"
 #include "match_preferences.h"
+#include "mini_soccer.h"
 #include "loading_popup.h"
 /* overlay.c -- small FPS counter drawn over the game's output
  *
@@ -2400,19 +2401,20 @@ static void overlay_render(void) {
   const uint32_t custom_gameplan_sides = (manager_render_plan_active||manager_dummy_plan_editor()) ? 1u : 2u;
   const int custom_gameplan_exhibition =
       custom_gameplan && !manager_render_plan_active && pes_controller_exhibition_single_controller_mode();
-  const int pause_skin = pes_controller_pause_skin_active();
+  const int mini_soccer_rules = pes_controller_mini_soccer_rules_active();
+  const int pause_skin = !mini_soccer_rules && pes_controller_pause_skin_active();
   const uint32_t pause_transition = pes_controller_pause_transition();
   // The result surfaces reuse the pause layout. Pause wins if both claim the
   // frame so a lingering result heartbeat can never cover a live pause menu.
   const uint32_t result_surface =
-      pause_skin ? PES_MATCH_RESULT_SURFACE_NONE
+      (pause_skin || mini_soccer_rules) ? PES_MATCH_RESULT_SURFACE_NONE
                  : pes_controller_match_result_skin();
   const int result_skin = result_surface != PES_MATCH_RESULT_SURFACE_NONE;
   // Loading cover for the result pages, same treatment as pause -> Game Plan:
   // the custom background is the whole screen with a small corner spinner. It
   // outlives the skin so a page being rebuilt never flashes its native stats.
   const int result_transition =
-      !pause_skin && pes_controller_match_result_transition() != 0;
+      !mini_soccer_rules && !pause_skin && pes_controller_match_result_transition() != 0;
   const int custom_info_popup =
       pes_controller_custom_info_popup_active() && !pause_skin && !result_skin;
   const int custom_main_menu_dark_popup =
@@ -2421,7 +2423,7 @@ static void overlay_render(void) {
   // renderer own the foreground while retaining the hub as its visual host.
   const int custom_2p_prematch_hub =
       custom_2p_prematch_hub_raw && !custom_settings_popup &&
-      !custom_gameplan &&
+      !custom_gameplan && !custom_info_popup &&
       custom_hub_page == PES_2P_PREMATCH_HUB_PAGE_MAIN;
   const int custom_popup =
       pause_settings_popup || custom_team_popup || custom_cpu_popup || custom_settings_popup ||
@@ -3755,7 +3757,7 @@ static void overlay_render(void) {
             const uint32_t drag =
                 pes_controller_custom_prematch_gameplan_drag_state(side);
             const char *context_label =
-                drag == 1 ? "DROP PLAYER" : "HOLD TO MOVE";
+                drag == 1 || drag == 3 ? "DROP PLAYER" : "HOLD TO MOVE";
             const float context_icon_size =
                 0.031f * (float)screen_height;
             const float context_pad_x = 0.008f * (float)screen_width;
@@ -4738,7 +4740,7 @@ static void overlay_render(void) {
             PES_PREMATCH_GAMEPLAN_AREA_FIELD) {
           const uint32_t drag =
               pes_controller_custom_prematch_gameplan_drag_state(side);
-          context_labels[side] = drag == 1 ? "DROP PLAYER" : "HOLD TO MOVE";
+          context_labels[side] = drag == 1 || drag == 3 ? "DROP PLAYER" : "HOLD TO MOVE";
         }
       } else if (page == PES_PREMATCH_GAMEPLAN_PAGE_PRESET) {
         footer_labels[side][0] = pes_controller_custom_prematch_gameplan_preset_step(side) >= 3u ? "OK" : "SELECT";
@@ -7838,6 +7840,9 @@ static void overlay_render(void) {
       const float x = 0.035f * (float)screen_width +
                       (action_w + action_gap) * (float)action;
       const char *label = action_labels[action];
+#if PES_MINI_SOCCER_EXPERIMENT
+      if (action == 3u && mini_soccer_active()) label = "6V6 RULES";
+#endif
       const float width = measure_efootball_line(
           label, (int)strlen(label), action_label_gh, EFOOTBALL_FONT_BOLD);
       line_quads = emit_efootball_line(
@@ -9584,12 +9589,16 @@ static void overlay_render(void) {
       const float x = (0.020f + i * 0.243f) * screen_width;
       const float y = 0.780f * screen_height;
       float gh = screen_height / 31.0f;
+      const char *label = labels[i];
+#if PES_MINI_SOCCER_EXPERIMENT
+      if (i == 0 && mini_soccer_active()) label = "6V6 RULES";
+#endif
       const float measured = measure_efootball_line(
-          labels[i], (int)strlen(labels[i]), gh, EFOOTBALL_FONT_STENCIL);
+          label, (int)strlen(label), gh, EFOOTBALL_FONT_STENCIL);
       if (measured > w - 0.020f * screen_width)
         gh *= (w - 0.020f * screen_width) / measured;
-      const int n = emit_efootball_line(labels[i], (int)strlen(labels[i]),
-          x + (w - measure_efootball_line(labels[i], (int)strlen(labels[i]), gh,
+      const int n = emit_efootball_line(label, (int)strlen(label),
+          x + (w - measure_efootball_line(label, (int)strlen(label), gh,
                   EFOOTBALL_FONT_STENCIL)) * 0.5f, y + (h - gh) * 0.5f, gh,
           EFOOTBALL_FONT_STENCIL, verts + quads * 24);
       quads += n;
@@ -10045,6 +10054,20 @@ static void overlay_render(void) {
   }
   if(custom_gameplan) {
     for(uint32_t side=0;side<custom_gameplan_sides;side++) {
+      if (!manager_render_plan_active && prematch_gameplan_bench_visible[side]) {
+        const uint32_t count = pes_controller_custom_prematch_gameplan_bench_count(side);
+        const uint32_t visible = prematch_gameplan_bench_visible[side];
+        if (count > visible) {
+          const float *top = prematch_gameplan_bench_rect[side][0];
+          const float *last = prematch_gameplan_bench_rect[side][visible - 1u];
+          const float rail = (last[1] + last[3] - top[1]) / screen_height;
+          const float x = (top[0] + top[2]) / screen_width + .003f;
+          const float y = top[1] / screen_height;
+          fd_rect(&editor_ui,x,y,.0025f,rail,.76f,.84f,.89f,verts,&quads);
+          fd_rect(&editor_ui,x,y+rail*prematch_gameplan_bench_start[side]/count,
+              .0025f,rail*visible/count,.02f,.34f,.76f,verts,&quads);
+        }
+      }
       EditorPanel view;editor_snapshot(&view,side,0);view.centered=custom_gameplan_sides==1u;editor_request_portraits(&view,side);
       editor_panel_emit(&editor_ui,&view,side,verts,&quads);
     }

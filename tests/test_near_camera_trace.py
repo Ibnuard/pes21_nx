@@ -138,7 +138,15 @@ int main(void) {
         self.assertIn('#elif defined(NEAR_CAMERA_TRACE)\n'
                       '  if (name && !strcmp(name, "glDrawArrays")', imports)
         self.assertIn('nx_upload_presented(&gl_upload_budget,submitted_context,result && presented_current)', imports)
-        self.assertIn('if (result) {\n    nx_upload_forget', imports)
+        # EGL destruction can be deferred until the context is released.
+        # Budget retirement shares the context-lifetime cleanup; it must not
+        # be reset simply because an in-use handle was marked for deletion.
+        self.assertIn('nx_upload_forget(&gl_upload_budget,(uintptr_t)ctx)',
+                      function(imports, 'gl_forget_context'))
+        self.assertIn('if (!current) gl_forget_context(ctx)',
+                      function(imports, 'eglDestroyContext_cache'))
+        self.assertIn('if (retired != EGL_NO_CONTEXT) gl_forget_context(retired)',
+                      function(imports, 'eglMakeCurrent_dedup'))
         code = (ROOT / 'source/near_camera_trace.c').read_text()
         for forbidden in ('fopen(', 'glFinish(', 'glReadPixels(', 'glGet', 'malloc(', 'mutex'):
             self.assertNotIn(forbidden, code)

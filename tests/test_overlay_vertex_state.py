@@ -107,4 +107,7 @@ def test_all_overlay_draws_use_private_layout_and_separate_framebuffer_targets()
     assert swap.index('gl_state_cache_reset();') < swap.index('eglSwapBuffersHook(')
     assert swap.rindex('gl_state_cache_reset();') > swap.index('eglSwapBuffersHook(')
     destroy = function(imports, 'eglDestroyContext_cache')
-    assert 'if (result) {' in destroy and 'overlay_context_destroyed(ctx)' in destroy
+    assert 'if (result) {' in destroy and 'gl_forget_context(ctx)' in destroy
+    forget = function(imports, 'gl_forget_context')
+    assert 'overlay_context_destroyed(ctx)' in forget
+    assert 'context_retired' in destroy and 'gl_forget_context(retired)' in function(imports, 'eglMakeCurrent_dedup')

@@ -47,6 +47,7 @@ static void exhibition_apply_selected_uniforms(void *p){assert(!p);}
 static int player_commentary_roster_resume_pending(void){return resuming;}
 static int player_commentary_roster_play_gate(void){assert(saved);gate_calls++;return gate_ready;}
 static void scene_runtime_note(const char *a,const char *b){assert(a && b);notes++;}
+static int native_office_plan_editor(void){return 0;} /* ordinary fixture Play */
 static void direct(void *p,const char *name){assert(p==listener_bytes+0x118);assert(!strcmp(name,"MyClub/Match/MenuMatchMenu"));dispatched++;}
 static void (*exhibition_flow_direct_set)(void *,const char *)=direct;
 #define debugPrintf(...) ((void)0)

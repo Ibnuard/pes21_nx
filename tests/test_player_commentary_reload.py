@@ -304,16 +304,71 @@ int main(void) {
   pc_reload_cancel(&zero);pc_reload_tick(&zero,100);
   f.prior_busy=1;
   assert(pc_reload_begin(&f.state,&f.selected,1,0)==PC_RELOAD_STARTED);
-  assert(!f.prepared && !f.requests && !f.dispatches && f.releases==1);
-  assert(f.released_reason==PC_RELOAD_REASON_PRIOR_LOAD_BUSY);
-  f.prior_busy=0;f.busy_available=0;
-  f.intent=2;
-  assert(pc_reload_begin(&f.state,&f.selected,2,1)==PC_RELOAD_STARTED);
-  assert(!f.prepared && !f.requests && f.releases==2);
+  assert(!f.prepared && !f.requests && !f.dispatches && !f.releases);
+  assert(pc_reload_phase(&f.state)==PC_RELOAD_PRIOR_WAIT);
+  assert(!pc_reload_borrow(&f.state,&lease));
+  f.busy_available=0;pc_reload_tick(&f.state,1);
+  assert(!f.prepared && !f.requests && f.releases==1);
   assert(f.released_reason==PC_RELOAD_REASON_LOADER_UNAVAILABLE);
   return 0;
 }
 ''')
+
+
+def test_first_boot_load_finishes_before_selected_reload_and_continues_once(tmp_path):
+    run_c(tmp_path, r'''
+int main(void) {
+  Fixture f;fixture(&f);f.prior_busy=1;f.auto_mount=1;
+  assert(pc_reload_begin(&f.state,&f.selected,1,10)==PC_RELOAD_STARTED);
+  for(unsigned i=11;i<100;i++)pc_reload_tick(&f.state,i);
+  assert(!f.prepared && !f.requests && !f.releases && !f.dispatches);
+  assert(pc_reload_phase(&f.state)==PC_RELOAD_PRIOR_WAIT);
+  assert(pc_reload_begin(&f.state,&f.selected,2,100)==PC_RELOAD_BLOCKED);
+  f.prior_busy=0;f.busy=1;pc_reload_tick(&f.state,100);
+  assert(f.prepared==1 && f.requests==1 && !f.releases && !f.dispatches);
+  assert(pc_reload_phase(&f.state)==PC_RELOAD_WAITING && f.state.started_ms==100);
+  pc_reload_tick(&f.state,199);assert(!f.releases);
+  f.busy=0;pc_reload_tick(&f.state,200);
+  assert(f.dispatches==1 && f.releases==1 && f.discarded==1);
+  assert(f.released_reason==PC_RELOAD_REASON_SELECTED && f.released_dispatched);
+  for(unsigned i=201;i<250;i++)pc_reload_tick(&f.state,i);
+  assert(f.requests==1 && f.dispatches==1 && f.releases==1);
+  return 0;
+}
+''')
+
+
+def test_first_boot_wait_has_bounded_timeout_and_does_not_cancel_native_owner(tmp_path):
+    run_c(tmp_path, r'''
+int main(void) {
+  Fixture f;fixture(&f);f.prior_busy=1;
+  assert(pc_reload_begin(&f.state,&f.selected,1,UINT64_MAX-50)==PC_RELOAD_STARTED);
+  pc_reload_tick(&f.state,48);assert(!f.releases);
+  pc_reload_tick(&f.state,49);
+  assert(f.releases==1 && f.released_reason==PC_RELOAD_REASON_PRIOR_LOAD_TIMEOUT);
+  assert(pc_reload_phase(&f.state)==PC_RELOAD_TERMINAL);
+  assert(f.prior_busy && !f.prepared && !f.requests && !f.dispatches && !f.discarded);
+  f.prior_busy=0;pc_reload_tick(&f.state,50);
+  assert(f.releases==1 && !f.requests);
+  return 0;
+}
+''')
+
+
+@pytest.mark.parametrize("cancel", [True, False])
+def test_cancel_or_changed_selection_during_initial_wait_cannot_restart_play(tmp_path, cancel):
+    run_c(tmp_path, r'''
+int main(void) {
+  Fixture f;fixture(&f);f.prior_busy=1;
+  assert(pc_reload_begin(&f.state,&f.selected,1,0)==PC_RELOAD_STARTED);
+  if(DO_CANCEL)pc_reload_cancel(&f.state);else f.valid=0;
+  pc_reload_tick(&f.state,1);f.prior_busy=0;pc_reload_tick(&f.state,2);
+  assert(f.releases==1 && !f.prepared && !f.requests && !f.dispatches);
+  assert(f.released_reason==(DO_CANCEL?PC_RELOAD_REASON_CANCELLED:PC_RELOAD_REASON_STALE_PLAY));
+  assert(pc_reload_phase(&f.state)==PC_RELOAD_TERMINAL);
+  return 0;
+}
+'''.replace("DO_CANCEL", "1" if cancel else "0"))
 
 
 @pytest.mark.parametrize("mode,allow", [(2,0),(2,1),(3,0),(3,1)])

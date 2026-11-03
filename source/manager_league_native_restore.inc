@@ -51,33 +51,46 @@ static int manager_league_native_plan_seed(void) {
 
 static int manager_league_native_plan_rekey_settings(uint32_t side,
     const GameplanPreset *saved, TmpdbMatchPlanSettingsValue *settings) {
-  if (!manager_dummy_plan_editor()) return 1;
-  if (side != 0u || !settings || !manager_league_native_plan_members_valid(saved) ||
+  if (side > 1u || !settings || !saved || !gameplan_preset_valid(saved) ||
+      (manager_dummy_plan_editor() && side != 0u) ||
       !match_squad_data_get_member_id) return 0;
   const PrematchGameplanSide *state = &exhibition_gameplan_sides[side];
   if (!state->squad_data || saved->player_count != state->player_count) return 0;
+  const uint32_t registered = saved->player_count < 18u ? saved->player_count : 18u;
+  const int marked = manager_league_native_plan_members_valid(saved);
+  if (manager_dummy_plan_editor() && !marked) return 0;
   uint8_t remap[18];
-  uint32_t seen = 0u;
+  uint32_t seen = 0u, old_seen = 0u;
   memset(remap, 0xff, sizeof(remap));
   for (uint32_t i = 0u; i < saved->player_count; i++) {
-    const uint32_t old_member = saved->players[i].reserved[0];
-    if (old_member == 0xffu) continue;
+    const GameplanPresetPlayer *entry = &saved->players[i];
+    /* Legacy presets already contain the native order -> member map. Recover
+     * the identity from that map; never assume MemberId equals order number. */
+    if (!marked && (entry->reserved[0] || entry->reserved[1] || entry->reserved[2]))
+      return 0;
+    const uint32_t old_member = marked ? entry->reserved[0]
+        : entry->order_no < registered ? saved->settings[entry->order_no] : 0xffu;
     const uint32_t current = match_squad_data_get_member_id(state->squad_data,
-        saved->players[i].player_id);
-    if (current >= 18u || (seen & (1u << current))) return 0;
+        entry->player_id);
+    if (entry->order_no >= registered) {
+      if (old_member != 0xffu || current != 0xffu) return 0;
+      continue;
+    }
+    if (old_member >= registered || (old_seen & (1u << old_member)) ||
+        current >= registered || (seen & (1u << current)) ||
+        saved->settings[entry->order_no] != old_member) return 0;
+    old_seen |= 1u << old_member;
     seen |= 1u << current;
     remap[old_member] = (uint8_t)current;
   }
-  if (seen != 0x3ffffu) return 0;
-  /* These are the fields exposed by prematch_gameplan_position_member.
-   * Byte 45 is not used by that editor API and stays native-owned. */
-  static const uint8_t fields[] = {49u,40u,41u,42u,43u,44u,46u,47u,48u};
-  for (uint32_t i = 0u; i < sizeof(fields); i++) {
-    const uint32_t member = settings->bytes[fields[i]];
-    if (member == 0xffu) continue;
-    if (member >= 18u || remap[member] == 0xffu) return 0;
-    settings->bytes[fields[i]] = remap[member];
-  }
+  if (seen != (1u << registered) - 1u || old_seen != seen) return 0;
+  if (!fnx_gameplan_rekey_member_settings(settings->bytes, remap, registered)) return 0;
+  /* Native bootstrap fills the appointment tail with full-roster indices,
+   * including 18..39. It belongs to this squad's current player-vector order,
+   * not the saved eighteen-member identity map. Keep the native tail after
+   * all replacements rather than rejecting it or copying stale indices. */
+  memcpy(settings->bytes + registered, state->settings.bytes + registered,
+      40u - registered);
   return 1;
 }
 

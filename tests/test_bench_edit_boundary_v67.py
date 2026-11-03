@@ -76,6 +76,7 @@ static void prematch_gameplan_finish_drag(uint32_t side){(void)side;assert(0);}
 static void prematch_gameplan_cycle_role(uint32_t side){(void)side;assert(0);}
 static void prematch_gameplan_move_field(PrematchGameplanSide *s,uint32_t action){(void)s;(void)action;assert(0);}
 static void prematch_gameplan_swap_field(uint32_t side,uint32_t a,uint32_t b){(void)side;(void)a;(void)b;assert(0);}
+static void prematch_gameplan_swap_bench(uint32_t side,uint32_t a,uint32_t b){(void)side;(void)a;(void)b;assert(0);}
 '''
     code+='\n'+function(hooks,'prematch_gameplan_swap')+'\n'+function(hooks,'prematch_gameplan_process_substitute')
     code+=r'''

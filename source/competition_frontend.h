@@ -34,10 +34,12 @@ enum {
   COMPETITION_ACTION_LEAGUE_FIXTURE = 5,
   COMPETITION_ACTION_MANAGER_NAME = 6,
   COMPETITION_ACTION_MANAGER_PLAN = 7,
+  COMPETITION_ACTION_MINI_SOCCER = 8,
 };
 
 void competition_frontend_open_match_mode(void);
 void competition_frontend_match_action_result(int opened);
+void competition_frontend_match_action_failed(const char *message);
 void competition_frontend_open_modes(void);
 void competition_frontend_open_online_league(void);
 void competition_frontend_open_manager_dev(void);

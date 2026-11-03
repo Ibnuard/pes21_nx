@@ -8,6 +8,7 @@ typedef struct {
 #pragma pack(pop)
 static MockSquad mock_squads[2];
 static uint32_t mock_bench_swaps;
+static uint32_t mock_bench_reorders;
 
 static const uint8_t *mock_position(const void *f, uint32_t order, uint32_t phase) {
   assert(order < 11 && phase == 0);
@@ -65,6 +66,13 @@ static void exhibition_save_matchplan_sides(uint32_t mask) {
 }
 static void prematch_gameplan_swap(uint32_t side) {
   mock_bench_swaps++;
+  exhibition_gameplan_sides[side].selected_area = PREMATCH_GAMEPLAN_NO_SELECTION;
+  exhibition_gameplan_sides[side].selected_index = PREMATCH_GAMEPLAN_NO_SELECTION;
+}
+static void prematch_gameplan_swap_bench(uint32_t side,uint32_t first,uint32_t second) {
+  assert(first != second);
+  if (live_gameplan_window) return;
+  mock_bench_reorders++;
   exhibition_gameplan_sides[side].selected_area = PREMATCH_GAMEPLAN_NO_SELECTION;
   exhibition_gameplan_sides[side].selected_index = PREMATCH_GAMEPLAN_NO_SELECTION;
 }

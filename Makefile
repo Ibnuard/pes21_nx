@@ -40,7 +40,7 @@ include $(DEVKITPRO)/libnx/switch_rules
 TARGET		:=	pes21_nx
 APP_TITLE	:=	FootballNX 27
 APP_AUTHOR	:=	Androswitch Project
-APP_VERSION	:=	2.0.1-preview
+APP_VERSION	:=	2.1.0
 # Shared FNX Ronaldo artwork for local and CI builds.
 ICON		:=	icon.jpg
 BUILD		:=	build
@@ -62,6 +62,8 @@ DIAGNOSTICS ?= 0
 PERF_TRACE ?= 0
 NEAR_CAMERA_TRACE ?= 0
 STARTUP_RENDER_AUDIT ?= 0
+# The 6v6 native experiment is opt-in and is packaged separately.
+PES_MINI_SOCCER_EXPERIMENT ?= 0
 # This flag controls only the hidden offline DEV provider. ONLINEDEV uses
 # server-authorized TEST account capabilities; PRODUCTION has no demo clock.
 MANAGER_LEAGUE_DEV_CLOCK ?= 1
@@ -93,6 +95,7 @@ CFLAGS	:=	-g -Wall -O3 -ffunction-sections -fno-omit-frame-pointer $(LTOFLAGS) $
 CFLAGS	+=	$(INCLUDE) -D__SWITCH__ -DNDEBUG \
 			-DPES_NX_VERSION=\"$(APP_VERSION)\"
 CFLAGS += -DMANAGER_LEAGUE_DEV_CLOCK=$(MANAGER_LEAGUE_DEV_CLOCK)
+CFLAGS += -DPES_MINI_SOCCER_EXPERIMENT=$(PES_MINI_SOCCER_EXPERIMENT)
 
 ifneq ($(strip $(LINK_BUILD_ID)),)
 CFLAGS	+=	-DPESNX_BUILD_ID=\"$(LINK_BUILD_ID)\"

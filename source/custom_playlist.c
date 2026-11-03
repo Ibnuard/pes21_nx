@@ -20,6 +20,7 @@ enum {
   CP_DECODE_SLICE_CHUNKS = 2,
   CP_ATTACK_FRAMES = CP_RATE / 100,
   CP_HEARTBEAT_MS = 1000,
+  CP_LOADING_HEARTBEAT_MS = 60000,
   CP_MAX_TRACKS = 128,
   CP_NAME_BYTES = 256,
   CP_DIRECTORY_BYTES = 512,
@@ -69,10 +70,12 @@ static void cp_unlock(void) {
 }
 
 static int cp_current_menu(uint64_t now_ms, uint64_t seen_ms) {
+  const uint32_t scene = __atomic_load_n(&cp.menu_active, __ATOMIC_ACQUIRE);
+  const uint32_t heartbeat = scene == CUSTOM_PLAYLIST_SCENE_LOADING ?
+      CP_LOADING_HEARTBEAT_MS : CP_HEARTBEAT_MS;
   return __atomic_load_n(&cp.started, __ATOMIC_ACQUIRE) &&
       __atomic_load_n(&cp.enabled, __ATOMIC_ACQUIRE) &&
-      __atomic_load_n(&cp.menu_active, __ATOMIC_ACQUIRE) &&
-      now_ms >= seen_ms && now_ms - seen_ms <= CP_HEARTBEAT_MS;
+      scene && now_ms >= seen_ms && now_ms - seen_ms <= heartbeat;
 }
 
 static int cp_local_menu(void) {
@@ -375,11 +378,13 @@ uint32_t custom_playlist_input_warnings(void) {
   return __atomic_load_n(&cp.input_warnings, __ATOMIC_ACQUIRE);
 }
 
-void custom_playlist_publish(int menu_active, uint64_t now_ms) {
-  if (!menu_active) __atomic_store_n(&cp.audible, 0u, __ATOMIC_RELEASE);
+void custom_playlist_publish(int scene, uint64_t now_ms) {
+  if (scene != CUSTOM_PLAYLIST_SCENE_MENU && scene != CUSTOM_PLAYLIST_SCENE_LOADING)
+    scene = CUSTOM_PLAYLIST_SCENE_OFF;
+  if (!scene) __atomic_store_n(&cp.audible, 0u, __ATOMIC_RELEASE);
   __atomic_store_n(&cp.publication_ms, now_ms, __ATOMIC_RELEASE);
   __atomic_store_n(&cp.local_publication_ms, cp_now_ms(), __ATOMIC_RELEASE);
-  __atomic_store_n(&cp.menu_active, !!menu_active, __ATOMIC_RELEASE);
+  __atomic_store_n(&cp.menu_active, (uint32_t)scene, __ATOMIC_RELEASE);
 }
 
 int custom_playlist_ready(void) {

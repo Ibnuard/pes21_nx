@@ -35,3 +35,24 @@
     {0xe9c008edu,16},
     {0xec8d8768u,16},
     {0xfee073c7u,16},
+/* Mirrored Low right-half colour receivers (v126). The two native instances
+ * share these bodies; their negative-U diffuse sample must stay native.
+ * Keep the non-screen variants without View_BufferSizeAndInvSize excluded.
+ * Scope 32 adds only final Rainy surface colour/mist, not mowing or roof edits. */
+    {0x1f660222u,32},
+    {0x20e1f886u,32},
+    {0x23cb75cfu,32},
+    {0x38050c5fu,32},
+    {0x3c83b493u,32},
+    {0x3e639aa4u,32},
+    {0x507991ecu,32},
+    {0x634971dau,32},
+    {0x6fddbecfu,32},
+    {0x74b96f77u,32},
+    {0x90905a09u,32},
+    {0xc9e81721u,32},
+    {0xcfcf051eu,32},
+    {0xdac3a20bu,32},
+    {0xf56dd170u,32},
+    {0xf9f44d11u,32},
+    {0xfe4bfe38u,32},

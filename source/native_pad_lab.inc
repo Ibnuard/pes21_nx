@@ -362,6 +362,10 @@ static int native_lab_live_unit_matches(const void *list, uint32_t kind,
 }
 
 static void native_pad_lab_reset(void) {
+  native_skill_controls_reset();
+#ifndef NATIVE_PAD_LAB_HOST_TEST
+  com_defence_prepare_match();
+#endif
   __atomic_store_n(&native_lab_status, 0, __ATOMIC_RELEASE);
   __atomic_store_n(&native_lab_debug_context, PES_SETPLAY_NONE,
                    __ATOMIC_RELEASE);
@@ -1195,6 +1199,9 @@ void pes_match_cursor_info_ready(void *cursor_info) {
     return;
   const int two_player = pes_controller_native_pad_lab_two_player();
   uint32_t slots = 0;
+#ifndef NATIVE_PAD_LAB_HOST_TEST
+  if (!two_player) com_defence_cursor_info_ready(cursor_info);
+#endif
   const uint32_t owners = two_player
       ? native_lab_bind_away_cursor(cursor_info, &slots)
       : native_lab_bind_single_player_cursors(cursor_info, &slots);
@@ -1223,8 +1230,8 @@ static uint32_t native_lab_gauge_release_linger(void) {
 static uint32_t native_lab_input_pad(const void *input) {
   if (!input)
     return 0;
-  // ThinkUnitInputData: +0x08 CursorData*, +0x18 PadAccessor*.
-  const void *cursor = *(void *const *)((const char *)input + 0x08);
+  // ThinkUnitInputData: +0x08 PadAccessor*, +0x18 CursorData*.
+  const void *cursor = *(void *const *)((const char *)input + 0x18);
   if (!cursor)
     return 0;
   int32_t pad_no = 0;
@@ -1346,6 +1353,7 @@ static void native_lab_sample(void *unit, uint32_t pad_no,
   // correct history without fabricating any key or stick state.
   __atomic_store_n(&native_lab_input_units[pad_no], (uintptr_t)unit,
                    __ATOMIC_RELEASE);
+  native_skill_controls_sampled(pad_no, unit);
   __atomic_fetch_or(&native_lab_debug_input_unit_mask, 1u << pad_no,
                     __ATOMIC_RELAXED);
   const void *history = native_lab_history_get(unit, 0);
@@ -1405,9 +1413,9 @@ static int native_lab_bind_input(const void *input,
   if (!input || !pes_controller_native_pad_lab_active())
     return 0;
   // Verified from ThinkUnitInputData(CommandPlayerInputData const&): the
-  // CursorData pointer is +0x08 and the PadAccessor pointer is +0x18.
-  void *cursor = *(void *const *)((const char *)input + 0x08);
-  void *accessor = *(void *const *)((const char *)input + 0x18);
+  // CursorData pointer is +0x18 and the PadAccessor pointer is +0x08.
+  void *cursor = *(void *const *)((const char *)input + 0x18);
+  void *accessor = *(void *const *)((const char *)input + 0x08);
   const uint32_t player = *(const uint32_t *)((const char *)input + 0x24);
   if (!cursor || !accessor || player >= 22)
     return 0;
@@ -1610,7 +1618,7 @@ static void native_lab_list_update(void *list, const void *input,
     __atomic_fetch_or(&native_lab_status, 128u, __ATOMIC_RELAXED);
     return; // Keep the stock list intact if the ABI doesn't match.
   }
-  const void *cursor = *(void *const *)((const char *)input + 0x08);
+  const void *cursor = *(void *const *)((const char *)input + 0x18);
   int32_t route_pad = 0;
   memcpy(&route_pad, (const char *)cursor + 16, sizeof(route_pad));
   if (route_pad == 0 || route_pad == 1) {
@@ -1721,6 +1729,10 @@ static void native_lab_list_update(void *list, const void *input,
   const int route_throwin_aim =
       setplay_context == PES_SETPLAY_THROW_IN &&
       native_lab_has_kind(stock + 1, stock[0], 90);
+  const uint32_t skill_kind = native_skill_controls_candidate(
+      list, input, previous, __atomic_load_n(binding.pad == 1
+          ? &native_lab_debug_buttons_p2 : &native_lab_debug_buttons,
+          __ATOMIC_ACQUIRE), live_attack, live_defence, live_play);
   for (uint32_t i = 0; i < stock[0]; i++) {
     uint32_t kind = stock[1+i];
     if(corner_kind && (kind==70 || kind==71))continue;
@@ -1736,7 +1748,15 @@ static void native_lab_list_update(void *list, const void *input,
           break;
         case 80: case 82: continue; // Mobile sub-action/automatic touch return.
         case 81: kind = 24; break;
-        case 83: kind = 10; break;  // Dribble reads the real stick history.
+        case 83:
+          // Native direction-history skills run after kick commands, before
+          // continuous Dribble. No synthetic key or animation is supplied.
+          if (skill_kind) {
+            if (!native_lab_append(entries, &count, skill_kind)) return;
+            changed++;
+          }
+          kind = 10;
+          break;
         case 84: kind = 12; break;  // Cursor change (L).
         case 85: kind = 5; break;   // Pressure (B).
         case 86: kind = 6; break;   // Tackle (native B timing).
@@ -2947,7 +2967,25 @@ static int install_native_lab_action_debug(so_module *module) {
   return 1;
 }
 
+static int native_lab_input_abi_matches(so_module *module) {
+  // The actual native constructor and ThinkUnitManager call chain establish
+  // the accessor/cursor layout used by every scoped binding above. Check the
+  // complete constructor before installing any route which writes through it.
+  const uintptr_t offset = 0x66902fcu;
+  const uint32_t size = 180u;
+  if (!module || !module->load_base || offset > module->load_size ||
+      size > module->load_size - offset) return 0;
+  const uint8_t *bytes = (const uint8_t *)module->load_base + offset;
+  uint32_t hash = 2166136261u;
+  for (uint32_t i=0; i<size; ++i) hash = (hash ^ bytes[i]) * 16777619u;
+  return hash == 0x38af9897u;
+}
+
 static void install_native_pad_lab(so_module *module) {
+  if (!native_lab_input_abi_matches(module)) {
+    scene_runtime_note("native input", "Input constructor mismatch; native adapter not installed");
+    return;
+  }
   // Patch only the two PLT entries. Calling the unmodified exported functions
   // directly from the wrappers keeps native history and mode gates intact.
   const uintptr_t list_plt = (uintptr_t)module->load_base + 0x38cc850;

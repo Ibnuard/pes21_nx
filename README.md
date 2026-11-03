@@ -25,7 +25,15 @@ work without source changes.
 The Nyan Mod files are not included, maintained, or distributed here. Credit
 goes to **Nyan Mod** for the offline modification used during development.
 
-## Current build: FootballNX 26 v2.0.0
+## Current build: FootballNX 27 v2.1.0
+
+Version 2.1.0 includes the Manager League client and user-supplied menu MP3
+playlists, including continuous playback through team/hub and match loading.
+The NRO metadata and in-game Credits use the same version.
+
+For user-supplied menu music, the [Windows Playlist Converter](docs/PLAYLIST_CONVERTER.md)
+converts supported audio/video files into validated MP3 without changing the
+original files. Copy its outputs into `switch/pes21_nx/playlist/`.
 
 This build expands the port from a small Exhibition proof of concept into a
 more complete offline match flow:
@@ -80,6 +88,17 @@ Title Screen > Main Menu > Exhibition > Matchmaking
 - R1: Dash
 - L1: switch player while defending
 - Plus: Pause
+
+The v131 review supports held LS plus a fresh RS flick for native directional
+skills, alongside the original RS-to-LS gesture and double-R3 heel-lift
+requests. See the
+[skill controls and native eligibility guide](docs/NATIVE_SKILL_CONTROLS_V131.md).
+These controls share the native offline match route across modes.
+
+The optional [Mini Soccer experiment](docs/MINI_SOCCER_ARENA_V130.md) uses its
+own arena package and matched metadata; it is separate from a standard runtime
+installation. Its v130 scenery uses a running track and distant textured city
+backdrop, keeping the area near the court clear for native cameras.
 
 ## How to install
 

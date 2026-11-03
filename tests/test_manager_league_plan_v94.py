@@ -28,6 +28,7 @@ def plan_probe(tmp_path_factory):
 #include <stdlib.h>
 #include <string.h>
 #include "manager_league_plan.h"
+#include "gameplan_native_settings.h"
 
 static ManagerLeaguePlanScope scope;
 static GameplanPreset plan;
@@ -37,6 +38,8 @@ static void initialize(void) {
  memcpy(scope.runtime_id,"0123456789abcdef",16);
  memset(scope.content_hash,'a',64);
  plan.team_id=scope.team_id;plan.player_count=scope.player_count;
+ memset(plan.settings,0xff,50);
+ for(uint32_t i=0;i<18;i++)plan.settings[i]=(uint8_t)i;
  for(uint32_t i=0;i<scope.player_count;i++){
   scope.players[i]=1000+i;scope.positions[i]=(uint8_t)(i==0 || i==18?0:1+i%12);
   memcpy(plan.players[i].player_id,&scope.players[i],4);plan.players[i].order_no=(uint8_t)i;
@@ -128,9 +131,9 @@ static void recovery(void) {
 }
 
 typedef struct {uint64_t words[18];} TmpdbFormationValue;
-typedef struct {uint8_t bytes[52];} TmpdbMatchPlanSettingsValue;
+typedef struct {uint8_t bytes[52],native_padding[4];} TmpdbMatchPlanSettingsValue;
 typedef struct {unsigned char player_id[16];uint32_t order_no,member_id;} PrematchGameplanPlayer;
-typedef struct {void *squad_data;uint32_t player_count,default_formation_valid;PrematchGameplanPlayer players[40];} PrematchGameplanSide;
+typedef struct {void *squad_data;uint32_t player_count,default_formation_valid;PrematchGameplanPlayer players[40];TmpdbMatchPlanSettingsValue settings;} PrematchGameplanSide;
 typedef struct {uint32_t count,key[40][4],order[40],member[40];TmpdbFormationValue formation[2];uint32_t tactics;} TestSquad;
 static TestSquad squad;
 static PrematchGameplanSide exhibition_gameplan_sides[2];
@@ -172,6 +175,8 @@ static void (*match_squad_data_destruct)(void*)=destruct;
 #include "manager_league_native_plan.inc"
 static void prematch_gameplan_refresh_side(uint32_t side){
  assert(!side);PrematchGameplanSide *ui=&exhibition_gameplan_sides[side];ui->squad_data=&squad;ui->player_count=squad.count;
+ memset(ui->settings.bytes,0xff,sizeof(ui->settings.bytes));
+ for(uint32_t i=0;i<squad.count;i++)ui->settings.bytes[i]=(uint8_t)i;
  for(uint32_t i=0;i<squad.count;i++){memcpy(ui->players[i].player_id,squad.key[i],16);ui->players[i].order_no=squad.order[i];ui->players[i].member_id=squad.member[i];}
 }
 static int prematch_gameplan_replace_player(uint32_t side,void *s,const void *out,const void *in){
@@ -186,7 +191,8 @@ static int prematch_gameplan_restore(uint32_t side,const GameplanPreset *saved){
   uint32_t at=find(&squad,saved->players[i].player_id),order=saved->players[i].order_no;
   squad.order[at]=order<18?order:0xff;squad.member[at]=order<18?order:0xff;
  }
- prematch_gameplan_refresh_side(side);TmpdbMatchPlanSettingsValue settings={0};
+ prematch_gameplan_refresh_side(side);TmpdbMatchPlanSettingsValue settings;
+ memcpy(settings.bytes,saved->settings,sizeof(saved->settings));
  assert(manager_league_native_plan_rekey_settings(side,saved,&settings));
  return manager_league_office_lineup_valid(side,&squad);
 }
@@ -251,6 +257,7 @@ static void restore(void){
  /* Incoming bench keeper moves to order 5; outgoing keeper becomes a reserve. */
  plan.players[18].order_no=5;plan.players[5].order_no=0;plan.players[0].order_no=18;
  plan.players[18].reserved[0]=0;plan.players[0].reserved[0]=0xff;
+ plan.settings[0]=5;plan.settings[5]=0;
  for(uint32_t t=0;t<2;t++){plan.formation[t][22]=4;plan.formation[t][27]=0;}
  assert(manager_league_native_plan_shape_valid(&plan));
  GameplanPreset local=plan;
@@ -286,15 +293,16 @@ static void members(void){
  for(uint32_t i=0;i<local.player_count;i++)memcpy(local.players[i].player_id,squad.key[i],16);
  /* Reordered profile bootstrap assigns different MemberIds to these players. */
  squad.member[2]=13;squad.member[13]=2;
- TmpdbMatchPlanSettingsValue settings;memset(&settings,0xff,sizeof(settings));
- settings.bytes[49]=2;settings.bytes[40]=13;settings.bytes[48]=2;settings.bytes[45]=0x77;
+ TmpdbMatchPlanSettingsValue settings;memcpy(settings.bytes,local.settings,sizeof(local.settings));
+ settings.bytes[49]=2;settings.bytes[40]=13;settings.bytes[48]=2;settings.bytes[45]=13;settings.bytes[42]=2;
  assert(manager_league_native_plan_rekey_settings(0,&local,&settings));
- assert(settings.bytes[49]==13&&settings.bytes[40]==2&&settings.bytes[48]==13&&settings.bytes[45]==0x77);
+ assert(settings.bytes[49]==13&&settings.bytes[40]==2&&settings.bytes[48]==13&&settings.bytes[45]==2&&settings.bytes[42]==13);
+ assert(settings.bytes[2]==13&&settings.bytes[13]==2);
  local.players[0].reserved[2]=0;assert(!manager_league_native_plan_members_valid(&local));
  assert(!manager_league_native_plan_rekey_settings(0,&local,&settings));
  local=plan;memset(local.players[0].reserved,0,3);assert(!manager_league_native_plan_shape_valid(&local));
  local=plan;local.players[1].reserved[0]=0;assert(!manager_league_native_plan_members_valid(&local));
- editor=0;assert(manager_league_native_plan_rekey_settings(1,&local,&settings));
+ editor=0;assert(!manager_league_native_plan_rekey_settings(1,&local,&settings));
 }
 int main(int argc,char **argv){
  assert(argc==2);initialize();

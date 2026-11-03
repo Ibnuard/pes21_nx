@@ -1,0 +1,11 @@
+{
+  "tool": "built-in image_gen",
+  "purpose": "Distant detailed urban backdrop for Mini Soccer v130",
+  "transparent_background": true,
+  "prompt": "Use case: photorealistic-natural. Asset type: production HD panoramic city-background texture for a 3D outdoor mini soccer arena, intended for a distant cylindrical billboard, not a screenshot or mockup. Create one exceptionally detailed, wide 3:1 panorama, target 3072 x 1024 pixels. Eye-level distant urban skyline viewed across a spacious public sports park: layered contemporary apartment buildings, varied midrise offices, a few elegant taller buildings, believable concrete, brick, glass balconies, dense small windows, rooftop equipment and mixed mature green foliage along their bases. Natural Southeast Asian city character without a recognizable landmark. Photographic matte-painting realism, neutral daylight, restrained atmospheric depth, softly desaturated distant layers, crisp architectural detail, no low-poly rendering and no plain geometric blocks. Buildings occupy a continuous horizontal strip; closest city structures appear far away, with level base across the bottom edge. Maximum building tops stay below the upper 10 percent. The entire sky ABOVE and BETWEEN the skyline silhouette must be truly transparent alpha, not white, not sky blue and not a checkerboard. Keep the base opaque with low shrubs/grass so it joins the arena's distant ground. Left and right edges must have compatible base height and similar foliage/building scale for continuous horizontal tiling; no isolated hero object centered, no huge tower dominating, no perspective tilted verticals. No near foreground objects, no sports pitch, no running track, no fence, no people, no visible cars close up, no mountains, no logos, no readable text, no watermark.",
+  "source_dimensions": [
+    2172,
+    724
+  ],
+  "source": "Generated project artwork; retain alpha; no downloaded game imagery"
+}

@@ -15,7 +15,7 @@ static uint32_t revision=1;
 static unsigned mute_calls,read_calls,volume_calls,acf_calls,notes;
 static uint32_t input_warnings;
 static float level=.5f,gain;
-void custom_playlist_publish(int active,uint64_t now){(void)now;menu=active;}
+void custom_playlist_publish(int active,uint64_t now){(void)now;menu=active;if(!active)audible=0;}
 int custom_playlist_ready(void){return ready;}
 int custom_playlist_enabled(void){return enabled;}
 uint32_t custom_playlist_revision(void){return revision;}

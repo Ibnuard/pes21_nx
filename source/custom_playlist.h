@@ -31,10 +31,18 @@ enum {
  * skipped until OFF/ON, while healthy tracks can continue looping. */
 uint32_t custom_playlist_input_warnings(void);
 
-/* Publish on the game owner while menus are visible. A false publication
- * immediately closes the custom output gate; decoded music pauses in place.
+enum {
+  CUSTOM_PLAYLIST_SCENE_OFF = 0,
+  CUSTOM_PLAYLIST_SCENE_MENU = 1,
+  CUSTOM_PLAYLIST_SCENE_LOADING = 2
+};
+/* Publish from the game owner. OFF immediately closes custom output; decoded
+ * music pauses in place. MENU requires a heartbeat within one second.
+ * LOADING keeps the admitted menu playback alive for up to 60 seconds without
+ * pad updates, because synchronous scene construction may stop those updates.
+ * The native VS reveal callback publishes OFF before match presentation.
  * Both supplied timestamps use the same monotonic clock as mix_pcm. */
-void custom_playlist_publish(int menu_active, uint64_t monotonic_ms);
+void custom_playlist_publish(int scene, uint64_t monotonic_ms);
 
 /* True only with fresh menu ownership and buffered, current-generation PCM.
  * Before making custom audio audible, the game owner must successfully mute

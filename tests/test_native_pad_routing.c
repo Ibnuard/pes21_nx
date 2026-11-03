@@ -16,10 +16,14 @@ int pes_controller_native_pad_lab_active(void) { return active; }
 int pes_controller_native_pad_lab_two_player(void) {
   return active && two_player;
 }
+#define NATIVE_SKILL_CONTROLS_HOST_TEST
+#include "../source/native_skill_controls.inc"
 #include "../source/native_pad_lab.inc"
 
 static _Alignas(8) unsigned char list[0x3f00], before[sizeof(list)];
 static _Alignas(8) unsigned char input[0x80], cursor[0xa0];
+static unsigned char expected_routed_cursor[0xa0];
+static int check_routed_cursor;
 static _Alignas(8) unsigned char cursor_info[24 * 0xa0];
 static uintptr_t objects[97];
 static uint32_t history[5], history_p2[5];
@@ -35,8 +39,10 @@ int cobra_pad_prime_native_port(uint32_t port) {
 
 static void stock_list(void *p, const void *in, uint32_t previous, uint32_t context) {
   assert(p == list && in == input && previous == expected_previous && context == 7);
+  if (check_routed_cursor)
+    assert(!memcmp(cursor, expected_routed_cursor, sizeof(cursor)));
   const uint32_t player = *(const uint32_t *)(input + 0x24);
-  if (active && *(void **)(input + 0x18) &&
+  if (active && *(void **)(input + 0x08) &&
       (player < 11 || two_player))
     assert(accessor == (player < 11 ? (void *)history
                                    : (void *)history_p2));
@@ -61,7 +67,9 @@ static void setup(void) {
   two_player = 1;
   native_lab_installed = 1;
   native_lab_action_hooks_installed = 1;
+  native_skill_feint_vptr = 0;
   calls = sample_calls = prime_calls = 0;
+  check_routed_cursor = 0;
   expected_previous = 61;
   for (unsigned i = 0; i < 3; ++i)
     native_lab_optional_live_units[i].vptr = 0;
@@ -71,8 +79,10 @@ static void setup(void) {
   native_lab_history_get = get_history;
   original_input_unit = &objects[96];
   accessor = original_input_unit;
-  *(void **)(input+0x08) = cursor;
-  *(void **)(input+0x18) = &accessor;
+  // Independently checked by executing both native constructors and the real
+  // ThinkUnitManager::Exec in test_com_defence_v130.py.
+  *(void **)(input+0x08) = &accessor;
+  *(void **)(input+0x18) = cursor;
   *(uint32_t *)(input+0x24) = 4;
   __atomic_store_n(&native_lab_input_units[0], (uintptr_t)history,
                    __ATOMIC_RELEASE);
@@ -95,12 +105,25 @@ static void setup(void) {
   }
 }
 static void run(const uint32_t *entries, uint32_t n) {
+  unsigned char expected_cursor[sizeof(cursor)];
+  memcpy(expected_cursor, cursor, sizeof(expected_cursor));
+  const uint32_t player = *(const uint32_t *)(input + 0x24);
+  if (active && *(void **)(input + 0x08) &&
+      *(void **)(input + 0x18) && player < 22 &&
+      (player < 11 || two_player)) {
+    const int32_t pad = player < 11 ? 0 : 1;
+    memcpy(expected_cursor + 0x10, &pad, sizeof(pad));
+  }
   *(uint32_t *)list = n;
   memcpy(list+4, entries, n*4);
   memcpy(before, list, sizeof(list));
+  memcpy(expected_routed_cursor, expected_cursor, sizeof(cursor));
+  check_routed_cursor = 1;
   native_lab_list_update(list, input, expected_previous, 7);
+  check_routed_cursor = 0;
   assert(calls == 1);
   assert(accessor == original_input_unit); // Scoped binding was restored.
+  assert(!memcmp(cursor, expected_cursor, sizeof(cursor)));
 }
 static void unchanged(void) { assert(!memcmp(list, before, sizeof(list))); }
 
@@ -294,7 +317,55 @@ static void test_single_stick_camera_routing(void) {
   assert(native_lab_single_camera_mask==0);
 }
 
+static void test_directional_skill_scheduling(void) {
+  const uint32_t attack[] = {78,79,83};
+  const uint32_t expected[] = {3,0,1,2,25,10};
+  const uint32_t defence[] = {85,86,83};
+  const uint32_t corner[] = {65,90,78,83};
+  const uint32_t cinematic[] = {28,29,94,95};
+  uint32_t commands[2] = {1,1};
+  for (unsigned pad=0; pad<2; ++pad) {
+    for (unsigned scenario=0; scenario<9; ++scenario) {
+      setup();
+      *(uint32_t *)(input+0x24) = pad ? 15u : 4u;
+      *(void **)(input+0x10) = commands;
+      native_skill_feint_vptr = 0x12345000u;
+      void *unit = list+NATIVE_SKILL_FEINT_OBJECT;
+      *(uintptr_t *)unit = native_skill_feint_vptr;
+      *(uint32_t *)((char *)unit+8) = NATIVE_SKILL_FEINT_PAD_ID;
+      *(void **)(list+NATIVE_SKILL_LIST_OBJECTS+NATIVE_SKILL_KIND_FEINT*8) = unit;
+      // Another pad holding a face button must not block this pad's skill.
+      if (pad) native_lab_debug_buttons = 15u;
+      else native_lab_debug_buttons_p2 = 15u;
+      if (scenario==1) {
+        if (pad) native_lab_debug_buttons_p2 = 1u;
+        else native_lab_debug_buttons = 1u;
+      }
+      if (scenario==2) expected_previous = 3u;
+      if (scenario==5) active = 0;
+      if (scenario==7) *(uintptr_t *)unit ^= 16u;
+      if (scenario==8) *(void **)(input+0x10) = NULL;
+      if (scenario==3) run(defence,3);
+      else if (scenario==4) run(corner,4);
+      else if (scenario==6) run(cinematic,4);
+      else run(attack,3);
+      if (scenario==0) {
+        assert(*(uint32_t *)list==6u);
+        assert(!memcmp(list+4,expected,sizeof(expected)));
+      } else {
+        assert(!native_lab_has_kind((uint32_t *)(list+4),*(uint32_t *)list,25));
+      }
+    }
+  }
+  // An AWAY CPU cannot enter the human skill scheduler in one-player play.
+  setup(); two_player=0;
+  *(uint32_t *)(input+0x24)=15u;
+  run(attack,3);
+  unchanged();
+}
+
 int main(void) {
+  test_directional_skill_scheduling();
   test_live_controls();
   test_single_stick_camera_routing();
   test_single_player_cursor_ownership();
@@ -582,7 +653,7 @@ int main(void) {
          (debug.route_player_mask & 2u));
   setup(); *(int32_t *)(cursor+16) = -1; run(attack,6);
   assert(*(int32_t *)(cursor+16) == 0); // Home ownership is repaired to P1.
-  setup(); *(void **)(input+0x18) = NULL; run(attack,6); unchanged();
+  setup(); *(void **)(input+0x08) = NULL; run(attack,6); unchanged();
   setup(); objects[10] = 123; run(attack,6); unchanged(); // Unexpected ABI.
   assert(pes_controller_native_pad_lab_status() & 128);
 

@@ -5,6 +5,8 @@
 
 /* Audited native shaders only. Pitch weathering never authorizes skin/kit
  * recolouring. Night pitch receives weather colour only, gated to Rainy.
+ * Scope 32 admits the mirrored Low right-half receiver for weather only;
+ * its native diffuse/UV/mowing and dry lighting remain unchanged.
  * Unknown shaders remain outside this policy. */
 static unsigned stadium_lighting_scope(const char *body) {
   static const struct { uint32_t hash; unsigned scope; } known[] = {
@@ -70,7 +72,7 @@ static char *stadium_lighting_source(const char *source) {
   /* Colour only, after native shading. Never alter alpha/depth, samplers or
    * native texture ownership. Night receives no Day lighting rewrite. */
   const char *output=strstr(body,"out_Target0.xyzw = ");
-  if((scope&24u) && output && strstr(source,"View_WorldCameraOrigin") &&
+  if((scope&56u) && output && strstr(source,"View_WorldCameraOrigin") &&
       strstr(source,"View_BufferSizeAndInvSize")) {
     const char *end=strchr(output,';');if(!end)return NULL;
     edits[count].at=end+1;edits[count].length=0;
@@ -80,8 +82,9 @@ static char *stadium_lighting_source(const char *source) {
         /* Native detail/emissive terms are added after the diffuse sample.
          * Shade the completed pitch radiance once, so those terms cannot fill
          * the cloud shadow back in. Fine/Rainy/Night keep the exact identity. */
-        "\tout_Target0.xyz=nxPitchCloud(out_Target0.xyz,nxWeatherWorld);\n",
-        scope==16u ? "*nxRainLightScale()" : "");
+        "%s",
+        (scope==16u || scope==32u) ? "*nxRainLightScale()" : "",
+        scope==32u ? "" : "\tout_Target0.xyz=nxPitchCloud(out_Target0.xyz,nxWeatherWorld);\n");
   }
   /* Known colour shaders already publish linear radiance to Target0. Preserve
    * their alpha/depth and bind the existing Rainy uniform; no compositor draw.
@@ -93,7 +96,7 @@ static char *stadium_lighting_source(const char *source) {
         "\n\tout_Target0.xyz=nxRainMist(out_Target0.xyz,"
         "in_TEXCOORD8.xyz-View_PreViewTranslation,View_WorldCameraOrigin);\n");
   }
-  if(scope==16u) {
+  if(scope==16u || scope==32u) {
     if(!strstr(source,"MobileDirectionalLight_DirectionalLightDirectionAndShadowTransition"))return NULL;
     goto finish_edits;
   }

@@ -11,6 +11,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stadium_material_policy import CROWD_UV, CROWD_PERIOD, CAMERA_MASK, CAMERA_CULL, ATLAS_UV
 from stadium_assets import asset_key
+from stadium_import_bounds import validate_import_bounds
 
 profile_path = os.environ['PESNX_STADIUM_PROFILE']
 with open(profile_path, 'r') as stream:
@@ -363,14 +364,7 @@ report = {'mesh': mesh.get_path_name(), 'materials': len(slots),
           'extent_cm': [extent.x, extent.y, extent.z],
           'origin_cm': [origin.x, origin.y, origin.z]}
 # Verify the measured source bounds through the actual Blender -> UE basis.
-blender_bounds = profile['blender_bounds']
-expected_extent = [(blender_bounds[1][i]-blender_bounds[0][i])*50 for i in range(3)]
-expected_origin = [(blender_bounds[1][i]+blender_bounds[0][i])*50 for i in range(3)]
-expected_origin[1] *= -1
-if (not (5500 < extent.x < 35000 and 3600 < extent.y < 35000 and 500 < extent.z < 12000)
-        or any(abs(a-b)>max(5.,abs(b)*.002) for a,b in zip(report['extent_cm'],expected_extent))
-        or any(abs(a-b)>5. for a,b in zip(report['origin_cm'],expected_origin))):
-    raise RuntimeError('Unexpected imported centimetre scale or axes: ' + str(report))
+validate_import_bounds(profile, report['extent_cm'], report['origin_cm'])
 with open(os.path.join(work, 'ue-import.local.json'), 'w') as stream:
     json.dump(report, stream, indent=2)
 unreal.log('PESNX_STADIUM_IMPORT_OK ' + str(report))

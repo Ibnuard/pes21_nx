@@ -11,25 +11,25 @@ static int native_office_plan_editor(void) {
 
 enum { MANAGER_PLAN_MEMBER_MARKER = 0x4du, MANAGER_PLAN_MEMBER_VERSION = 1u };
 
-/* The ordinary preset format leaves these bytes unused. Manager plans bind
- * every registered native MemberId to its canonical player identity, so
- * captain/taker/attacker assignments survive a reordered profile bootstrap. */
+/* All modes bind native MemberIds to player identity. MemberIds are roster
+ * storage slots, not persistent identities across a later squad bootstrap. */
 static int manager_league_native_plan_members_valid(const GameplanPreset *plan) {
   if (!plan || !gameplan_preset_valid(plan)) return 0;
+  const uint32_t registered = plan->player_count < 18u ? plan->player_count : 18u;
   uint32_t members = 0u;
   for (uint32_t i = 0u; i < plan->player_count; i++) {
     const GameplanPresetPlayer *player = &plan->players[i];
     if (player->reserved[1] != MANAGER_PLAN_MEMBER_MARKER ||
         player->reserved[2] != MANAGER_PLAN_MEMBER_VERSION) return 0;
     const uint32_t member = player->reserved[0];
-    if (player->order_no >= 18u) {
+    if (player->order_no >= registered) {
       if (member != 0xffu) return 0;
     } else {
-      if (member >= 18u || (members & (1u << member))) return 0;
+      if (member >= registered || (members & (1u << member))) return 0;
       members |= 1u << member;
     }
   }
-  return members == 0x3ffffu;
+  return members == (1u << registered) - 1u;
 }
 
 static int manager_league_native_plan_shape_valid(const GameplanPreset *plan) {
@@ -63,8 +63,7 @@ static int manager_league_native_plan_shape_valid(const GameplanPreset *plan) {
 
 static int manager_league_native_plan_snapshot_members(uint32_t side,
                                                        GameplanPreset *plan) {
-  if (!manager_dummy_plan_editor()) return 1;
-  if (side != 0u || !plan || side > 1u) return 0;
+  if (!plan || side > 1u || (manager_dummy_plan_editor() && side != 0u)) return 0;
   const PrematchGameplanSide *state = &exhibition_gameplan_sides[side];
   if (plan->player_count != state->player_count ||
       plan->player_count > GAMEPLAN_PRESET_MAX_PLAYERS) return 0;
@@ -117,6 +116,9 @@ static int manager_league_office_lineup_valid(uint32_t side, void *squad) {
 }
 
 static void main_menu_activate_manager_plan(void) {
+#if PES_MINI_SOCCER_EXPERIMENT
+  mini_soccer_end();
+#endif
   uint32_t home = 0u, away = 0u;
   if (!manager_dummy_plan_teams(&home, &away) || !home || !away || home == away) {
     manager_dummy_plan_handoff_result(0);

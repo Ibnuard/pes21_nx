@@ -193,6 +193,7 @@ static PrematchGameplanSide exhibition_gameplan_sides[2], authoritative;
 static void *live_gameplan_window=(void*)1;
 static unsigned allowed=1,reserves,saves,replacements,pending,rebases;
 static int ml_frontend_plan_editor(void){return 0;}
+static int native_office_plan_editor(void){return ml_frontend_plan_editor();}
 static int exhibition_rebase_prepared_matchplan(void){assert(!live_gameplan_window);rebases++;return 1;}
 static void scene_runtime_note(const char *area,const char *note){assert(area && note);}
 static int prematch_gameplan_replace_player(uint32_t side,void *s,const void *a,const void *b){

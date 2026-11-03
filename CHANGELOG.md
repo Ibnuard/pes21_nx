@@ -4,6 +4,67 @@ All notable changes to the public PES 2021 NX wrapper are recorded here.
 Game files and changes made by the compatibility target are outside the scope
 of this changelog.
 
+## [2.1.0] - 2026-10-30
+
+### Added
+
+- Admit the existing native directional-skill unit on the shared controller
+  route, preserving native assist, player eligibility and kick priority
+  (v130, 2026-11-03; Switch animation verification pending).
+- Experimental Mini Soccer arena with a four-lane track, extensive opaque
+  ground and a detailed distant city panorama; remove close scenery that
+  obstructed replay cameras (v130).
+- Offline Windows Playlist Converter with batch conversion, cancellation,
+  protected source files and full MP3 decode validation (v125, 2026-11-01).
+
+### Changed
+
+- Set the NRO application version and in-game Credits to 2.1.0.
+
+### Fixed
+
+- Give Mini Soccer goal kicks a forward ball destination while restoring the
+  full native goalkeeper approach. Extend visible ground texture detail
+  through the outer arena and permit directional skills while LS is held
+  (v131, 2026-11-03; Switch acceptance pending).
+- Repair selected COM ownership before native player input admission and
+  trial FL26's half-distance defensive cushion at two verified open-play
+  callsites. Preserve native difficulty curves and offensive behavior
+  (v131; experimental adaptation, not a full PC AI port).
+- Correct the native PadAccessor/CursorData input layout and fully retire
+  stale human ownership from the one-player COM cursor. Preserve the selected
+  COM level against unrelated MyClub squad-cost penalties in local modes;
+  no FL26 parameter table is copied (v130; device acceptance pending).
+- Restore newly saved formation presets with a full reserve roster, preserve
+  set-piece identities, and match the native settings return size. Wait for
+  squad readiness before reopening the Master League office editor (v126,
+  2026-11-02).
+- Process live Game Plan hold/drag on the game-pad frame route and keep its
+  input out of the hidden native child. Add the missing mirrored pitch shader
+  variants to the snow/wet surface receiver (v126; device verification pending).
+- Allow a pre-match reserve to exchange with a registered substitute by tapping
+  two bench entries or dropping onto another bench row. Preserve the starting
+  eleven and existing live-match registration limits (v125, 2026-11-01).
+- Wait for a pending native startup audio load before the selected-roster
+  commentary request. Bound both waits and explain failed Kick Off admission
+  while preserving the setup hub (v125).
+- Isolate concurrent graphics context registration, discard tracking on context
+  changes, and retire private caches with EGL lifetime. First-launch visual
+  corruption remains pending device verification (v125).
+- Restore held bench navigation and reserve-to-field confirmation in the
+  shared offline Game Plan, including Pause. Load presets as a complete
+  transaction, retaining the previous plan if a replacement fails. Correct
+  the native corner/free-kick/penalty mapping and preserve assignments by
+  player identity across preset restores (v124, 2026-10-31).
+- Keep custom menu music active while team selection loads the prematch hub
+  and while the hub loads a match. These loading surfaces own playback even
+  after the previous menu has closed.
+- Stop custom PCM at the existing native match reveal callback, before the
+  next controller update. Give confirmed loading a bounded longer heartbeat
+  so synchronous scene construction does not expire ordinary menu ownership.
+- Retain v122 rejection of mislabeled AAC/MP4 files and failed-track retry
+  limits. See the subsystem notes for scope and hardware verification.
+
 ## [2.0.0] - 2026-09-20
 
 ### Changed

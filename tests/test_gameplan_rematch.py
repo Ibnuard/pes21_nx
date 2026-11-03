@@ -52,7 +52,7 @@ static TmpdbFormationValue (*match_squad_data_get_formation)(void *,uint32_t)=fo
 static TmpdbMatchPlanSettingsValue (*match_squad_data_get_settings)(void *)=settings_get;
 static void (*match_squad_data_set_settings)(void *,const TmpdbMatchPlanSettingsValue *)=settings_set;
 static void (*match_squad_data_set_tactics)(void *,uint32_t)=tactics_set;
-static void prematch_gameplan_refresh_side(uint32_t side){assert(side<2);}
+static void prematch_gameplan_refresh_side(uint32_t side){assert(side<2);exhibition_gameplan_sides[side].tactics=squads[side].tactics;}
 static void prematch_gameplan_save_and_refresh(uint32_t side){exhibition_gameplan_sides[side].tactics=squads[side].tactics;}
 static void prematch_gameplan_store_formation(void *s,uint32_t t,const TmpdbFormationValue *v){((Squad*)s)->formation[t]=*v;mutations++;}
 static int prematch_gameplan_replace_player(uint32_t side,void *s,const void *a,const void *b){
@@ -74,7 +74,22 @@ static uint32_t exhibition_restore_pre_strategy_squad_snapshot(void){
   assert(backup_live);memcpy(squads,backup_squads,sizeof(squads));memcpy(exhibition_gameplan_sides,backup_sides,sizeof(backup_sides));rollbacks++;return 2;
 }
 static void exhibition_discard_pre_strategy_squad_snapshot(void){backup_live=0;}
-static void exhibition_save_matchplan_sides(uint32_t mask){assert(mask==3);}
+static int exhibition_save_matchplan_sides(uint32_t mask){assert(mask && !(mask&~3u));return 1;}
+static int native_office_plan_editor(void){return 0;}
+static int exhibition_rebase_prepared_matchplan(void){return 1;}
+static void scene_runtime_note(const char *area,const char *note){assert(area && note);}
+typedef struct {Squad native;PrematchGameplanSide view;} RestoreCopy;
+#define EXHIBITION_PRE_STRATEGY_SQUAD_SNAPSHOT_BYTES sizeof(RestoreCopy)
+static void squad_copy_construct(void *dest,const void *s){
+ RestoreCopy *copy=dest;copy->native=*(const Squad*)s;copy->view=exhibition_gameplan_sides[s==&squads[1]];
+}
+static void *squad_copy_assign(void *s,const void *src){
+ const RestoreCopy *copy=src;*(Squad*)s=copy->native;exhibition_gameplan_sides[s==&squads[1]]=copy->view;return s;
+}
+static void squad_destruct(void *s){(void)s;}
+static void (*match_squad_data_copy_construct)(void*,const void*)=squad_copy_construct;
+static void *(*match_squad_data_copy_assign)(void*,const void*)=squad_copy_assign;
+static void (*match_squad_data_destruct)(void*)=squad_destruct;
 ''' + '\n'.join(function(hooks, n) for n in ('prematch_gameplan_snapshot',
         'prematch_gameplan_restore','local_rematch_capture','local_rematch_apply_plans')) + r'''
 static void rearrange(void){

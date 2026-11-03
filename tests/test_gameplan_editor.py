@@ -53,6 +53,10 @@ class GameplanEditorTests(unittest.TestCase):
             if re.match(r"#define (PES_PAUSE_INPUT_|PES_PREMATCH_|PES_GAMEPLAN_BUTTON_|"
                         r"PREMATCH_GAMEPLAN_(MAX_PLAYERS|NO_SELECTION))", line)
         )
+        dispatcher = function(hooks, "main_menu_2p_prematch_hub_process_pending")
+        tick_start = dispatcher.index("  if (!live_gameplan_window)") if "  if (!live_gameplan_window)" in dispatcher else dispatcher.index("  exhibition_gameplan_process_pending();")
+        tick_end = dispatcher.index("  const uint32_t kit_action", tick_start)
+        pad_tick = dispatcher[tick_start:tick_end].strip()
         source = "\n".join([
             "#include <stdint.h>\n#include <stdio.h>\n#include <stdlib.h>\n"
             "#include <string.h>\n#include <math.h>\n#include <assert.h>\n"
@@ -79,6 +83,7 @@ class GameplanEditorTests(unittest.TestCase):
             "static int pes_controller_exhibition_single_controller_mode(void) { return 0; }\n"
             "static void prematch_gameplan_load_portraits(uint32_t s) { (void)s; }\n"
             "static void live_gameplan_poll_portraits(void) {}\n"
+            "static void scene_runtime_note(const char *area,const char *note) {(void)area;(void)note;}\n"
             "static int pes_controller_gameplan_bench_locked(uint32_t side, uint32_t index) {return 0;}\n"
             "#define debugPrintf(...) ((void)0)",
             *[function(hooks, name) for name in (
@@ -100,6 +105,7 @@ class GameplanEditorTests(unittest.TestCase):
                 "pes_controller_custom_prematch_gameplan_formation_scroll",
                 "pes_controller_custom_prematch_gameplan_formation_option_active",
                 "pes_controller_custom_prematch_gameplan_pad_event")],
+            "static void production_pad_editor_tick(void) {\n" + pad_tick + "\n}",
             "typedef uint64_t u64;\n"
             "typedef struct { int32_t x, y; } HidAnalogStickState;\n"
             "#define JOYSTICK_MAX 32767\n"
@@ -120,6 +126,12 @@ class GameplanEditorTests(unittest.TestCase):
                 "emit_efootball_name_line", "gameplan_name_focus_seconds")],
             "static uint32_t kickoff_loading_armed, main_menu_2p_transition_kind, main_menu_2p_transition_active;\n"
             "enum { MAIN_MENU_2P_TRANSITION_NONE=0, MAIN_MENU_2P_TRANSITION_VS=2 };",
+            '#include "custom_playlist.h"\n'
+            'static unsigned playlist_stops;\n'
+            'static uint64_t scene_runtime_ms(void) { return mock_now / 1000000u; }\n'
+            'void custom_playlist_publish(int scene,uint64_t now) {\n'
+            ' (void)now; assert(scene == CUSTOM_PLAYLIST_SCENE_OFF); ++playlist_stops;\n'
+            '}',
             function(hooks, "kickoff_loading_reveal"),
             (ROOT / "tests/gameplan_editor_cases.inc").read_text(),
         ])
@@ -143,6 +155,21 @@ class GameplanEditorTests(unittest.TestCase):
 
     def test_hold_moves_native_coordinates_and_preserves_other_tactics(self):
         self.run_case("drag")
+
+    def test_live_hold_progresses_on_pad_frames_without_native_child_callbacks(self):
+        self.run_case("live-frame-drag")
+
+    def test_bench_selection_survives_held_A_on_field_target(self):
+        self.run_case("bench-target-hold")
+
+    def test_bench_hold_navigates_and_drops_on_field_without_coordinate_drag(self):
+        self.run_case("bench-drag")
+
+    def test_bench_hold_scrolls_all_29_reserves_and_preserves_field_selection(self):
+        self.run_case("bench-scroll")
+
+    def test_two_bench_rows_can_be_swapped_by_tap_or_scrolled_drag_before_match(self):
+        self.run_case("bench-reorder")
 
     def test_dpad_drag_is_time_based_and_clamped(self):
         self.run_case("dpad")

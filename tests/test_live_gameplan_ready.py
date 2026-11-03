@@ -38,6 +38,8 @@ static uint32_t saved, footer_calls, single_player, preset_refreshes, published;
 static uint32_t editor, editor_saved, editor_closed, save_ok=1u;
 static uint32_t main_menu_2p_selector_postbootstrap_host;
 static int ml_frontend_plan_editor(void){return editor;}
+static int native_office_plan_editor(void){return ml_frontend_plan_editor();}
+static int manager_dummy_plan_editor(void){return 0;}
 static int prematch_gameplan_save_preset(uint32_t side,uint32_t slot){
  assert(side==0u && slot==ML_CURRENT_PLAN_SLOT);editor_saved++;return save_ok;
 }

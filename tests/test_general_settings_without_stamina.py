@@ -62,6 +62,7 @@ static uint32_t pause_settings_show_nameplate=1;
 static unsigned char system_data[0x20], resident_data[0x50], camera_data[15];
 static uint32_t speed_calls, speed_action, target_calls, replay_calls;
 static uint32_t volume_calls, volume_kind, camera_calls, log_calls;
+static uint32_t chant_calls, chant_enabled;
 static float volume_value;
 static char last_log[256];
 static unsigned char *pause_settings_tmpdb_system(void) { return system_data; }
@@ -85,6 +86,9 @@ static void set_volume(uint32_t kind,float value) {
   ++volume_calls; volume_kind=kind; volume_value=value;
 }
 static void (*pause_settings_volume)(uint32_t,float)=set_volume;
+static int mini_soccer_presentation_sync(uint32_t enabled) {
+  ++chant_calls; chant_enabled=enabled; return 1;
+}
 static uint64_t perf_trace_now_ns(void) { return 1234567; }
 static void perf_trace_log_line(const char *line) {
   ++log_calls; snprintf(last_log,sizeof(last_log),"%s",line);
@@ -132,7 +136,7 @@ int main(void) {
     system_data[0x14]=2; resident_data[0x47]=0;
     pause_settings_show_nameplate=pause_settings_show_replay=1;
     pause_settings_chant=pause_settings_commentary=1;
-    speed_calls=target_calls=replay_calls=volume_calls=log_calls=0;
+    speed_calls=target_calls=replay_calls=volume_calls=chant_calls=log_calls=0;
     pause_settings_focus=row;
     for(unsigned i=0;i<7;++i) {
       assert(!strcmp(pes_controller_pause_settings_label(i),labels[i]));
@@ -142,9 +146,10 @@ int main(void) {
     for(unsigned i=0;i<7;++i)
       assert(!strcmp(pes_controller_pause_settings_value(i),i==row?after[i]:before[i]));
     assert(speed_calls==(row==1) && target_calls==(row==2) && replay_calls==(row==4));
-    assert(volume_calls==(row>=5));
+    assert(volume_calls==(row==6) && chant_calls==(row==5));
     if(row==1) assert(speed_action==actions[a]);
-    if(row>=5) assert(volume_kind==(row==5?3:2) && volume_value==0.0f);
+    if(row==5) assert(chant_enabled==0);
+    if(row==6) assert(volume_kind==2 && volume_value==0.0f);
     assert(camera_calls==0);
 #ifdef PERF_TRACE
     assert(log_calls==1 && strstr(last_log,"[SETTINGS] ns=1234567"));
@@ -156,16 +161,17 @@ int main(void) {
     if(row!=1) {
       input(actions[a]);
       assert(!strcmp(pes_controller_pause_settings_value(row),before[row]));
-      if(row>=5) assert(volume_value==1.0f);
+      if(row==5) assert(chant_enabled==1);
+      if(row==6) assert(volume_value==1.0f);
     }
   }
   for(unsigned i=7;i<10;++i) {
     assert(!strcmp(pes_controller_pause_settings_label(i),""));
     assert(!strcmp(pes_controller_pause_settings_value(i),""));
   }
-  unsigned previous_logs=log_calls, previous_volumes=volume_calls;
+  unsigned previous_logs=log_calls, previous_volumes=volume_calls, previous_chants=chant_calls;
   pause_settings_adjust_general(7,PES_PAUSE_INPUT_DECIDE);
-  assert(log_calls==previous_logs && volume_calls==previous_volumes);
+  assert(log_calls==previous_logs && volume_calls==previous_volumes && chant_calls==previous_chants);
   pause_settings_focus=0;
   input(PES_PAUSE_INPUT_UP); assert(pause_settings_focus==6);
   input(PES_PAUSE_INPUT_DOWN); assert(pause_settings_focus==0);

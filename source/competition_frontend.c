@@ -16,6 +16,7 @@
 #include "scoreboard_theme.h"
 #include "competition_seed.h"
 #include "menu_axis_navigation.h"
+#include "mini_soccer.h"
 
 #define COMPETITION_MAX_PLAYER_SLOTS 8u
 #define COMPETITION_SAVE_SLOT_COUNT 3u
@@ -420,7 +421,7 @@ static void competition_set_state(CompetitionFrontendState state,
 static uint32_t competition_item_count_for_state(void) {
   switch (frontend_state) {
     case COMPETITION_FRONTEND_MATCH_MODE:
-      return 2;
+      return PES_MINI_SOCCER_EXPERIMENT ? 3u : 2u;
     case COMPETITION_FRONTEND_MODES:
       return 3;
     case COMPETITION_FRONTEND_CUP_LANDING:
@@ -1255,7 +1256,9 @@ static void competition_confirm(void) {
     case COMPETITION_FRONTEND_MATCH_MODE:
       frontend_pending_action = frontend_focus == 0
                                     ? COMPETITION_ACTION_EXHIBITION
-                                    : COMPETITION_ACTION_TWO_PLAYER;
+                                    : frontend_focus == 1u
+                                        ? COMPETITION_ACTION_TWO_PLAYER
+                                        : COMPETITION_ACTION_MINI_SOCCER;
       /* Keep the action latched until ue4_hooks consumes it, but leave the
        * Match submenu alive while the synchronous controller applet opens.
        * The bridge closes this page only after the native selector is ready;
@@ -1546,6 +1549,15 @@ void competition_frontend_match_action_result(int opened) {
   frontend_skip_input_tick = 1;
 }
 
+void competition_frontend_match_action_failed(const char *message) {
+  const uint32_t focus = frontend_state == COMPETITION_FRONTEND_MATCH_MODE
+      ? frontend_focus : 0u;
+  competition_set_state(COMPETITION_FRONTEND_MATCH_MODE, focus);
+  frontend_closing = 0;
+  frontend_skip_input_tick = 1;
+  competition_set_status(message);
+}
+
 void competition_frontend_open_modes(void) {
   competition_set_state(COMPETITION_FRONTEND_MODES, 0);
   frontend_closing = 0;
@@ -1685,7 +1697,8 @@ const char *competition_frontend_subtitle(void) {
 }
 
 const char *competition_frontend_item_label(uint32_t index) {
-  static const char *const match_labels[2] = {"EXHIBITION", "2 PLAYER"};
+  static const char *const match_labels[3] = {
+      "EXHIBITION", "2 PLAYER", "MINI SOCCER 6V6"};
   static const char *const mode_labels[3] = {"CUP", "LEAGUE", "MASTER LEAGUE"};
   static const char *const landing_labels[2] = {"NEW", "CONTINUE"};
   static const char *const settings_labels[6] = {
@@ -1697,7 +1710,8 @@ const char *competition_frontend_item_label(uint32_t index) {
       "HOME AWAY", "LEAGUE SYSTEM", "NEXT"};
   switch (frontend_state) {
     case COMPETITION_FRONTEND_MATCH_MODE:
-      return index < 2 ? match_labels[index] : "";
+      return index < (PES_MINI_SOCCER_EXPERIMENT ? 3u : 2u)
+          ? match_labels[index] : "";
     case COMPETITION_FRONTEND_MODES:
       return index < 3 ? mode_labels[index] : "";
     case COMPETITION_FRONTEND_CUP_LANDING:

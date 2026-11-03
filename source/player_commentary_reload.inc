@@ -183,6 +183,37 @@ static inline void pc_reload_finish(PcReload *state, uint32_t reason,
   pc_reload_collect(state);
 }
 
+/* The caller has proved the native startup/language queue idle. Keep bank
+ * preparation separate so a first-boot queue can finish across menu ticks. */
+static inline void pc_reload_prepare_request(PcReload *state) {
+  PcBankResult prepared={0};
+  const int made=state->ops.prepare(state->context,&state->selection,&prepared);
+  if (pc_reload_phase(state)!=PC_RELOAD_PREPARING) {
+    state->ops.discard(state->context,&prepared);return;
+  }
+  if (!made || !pc_reload_result_valid(&state->selection,&prepared)) {
+    state->ops.discard(state->context,&prepared);
+    pc_reload_finish(state,PC_RELOAD_REASON_PREPARE_FAILED,0,0);return;
+  }
+  if (!state->ops.play_valid(state->context,&state->selection,state->intent)) {
+    state->ops.discard(state->context,&prepared);
+    pc_reload_finish(state,PC_RELOAD_REASON_STALE_PLAY,0,0);return;
+  }
+  if (pc_reload_phase(state)!=PC_RELOAD_PREPARING) {
+    state->ops.discard(state->context,&prepared);return;
+  }
+  pc_reload_lock(state);
+  state->prepared=prepared;state->prepared_live=1;state->request_issued=1;
+  __atomic_store_n(&state->phase,PC_RELOAD_WAITING,__ATOMIC_RELEASE);
+  pc_reload_unlock(state);
+  /* Request may synchronously reach a test/native mount callback. Publish the
+   * immutable preparation first, with no policy lock held across native code. */
+  if (!state->ops.request(state->context,PC_RELOAD_LOAD_LABEL)) {
+    state->request_issued=0;
+    pc_reload_finish(state,PC_RELOAD_REASON_REQUEST_UNAVAILABLE,0,0);
+  }
+}
+
 static inline int pc_reload_begin(PcReload *state, const PcSelection *selection,
                                   uint64_t intent, uint64_t now_ms) {
   if (!state || state->initialized!=PC_RELOAD_INITIALIZED || !selection || !intent)
@@ -190,7 +221,8 @@ static inline int pc_reload_begin(PcReload *state, const PcSelection *selection,
   pc_reload_collect(state);
   pc_reload_lock(state);
   const int blocked=state->phase==PC_RELOAD_PREPARING || state->phase==PC_RELOAD_WAITING ||
-      state->phase==PC_RELOAD_DRAINING || state->borrowers || state->prepared_live || state->finishing;
+      state->phase==PC_RELOAD_PRIOR_WAIT || state->phase==PC_RELOAD_DRAINING ||
+      state->borrowers || state->prepared_live || state->finishing;
   pc_reload_unlock(state);
   if (blocked) return PC_RELOAD_BLOCKED;
   /* Each admitted Play intent has a fresh token. Repeated menu callbacks must
@@ -213,41 +245,17 @@ static inline int pc_reload_begin(PcReload *state, const PcSelection *selection,
     pc_reload_finish(state,PC_RELOAD_REASON_STALE_PLAY,0,0);return PC_RELOAD_STARTED;
   }
   if (pc_reload_phase(state)!=PC_RELOAD_PREPARING) return PC_RELOAD_STARTED;
-  /* A language-change/startup request outside this coordinator must complete
-   * before publishing our preparation. It must not consume the next roster. */
+  /* A first-boot or language-change request must finish before our bank is
+   * published. Busy is progress here, not a terminal Play failure. */
   int prior_busy=1;
   if (!state->ops.busy(state->context,PC_RELOAD_LOAD_LABEL,&prior_busy)) {
     pc_reload_finish(state,PC_RELOAD_REASON_LOADER_UNAVAILABLE,0,0);return PC_RELOAD_STARTED;
   }
   if (prior_busy) {
-    pc_reload_finish(state,PC_RELOAD_REASON_PRIOR_LOAD_BUSY,0,0);return PC_RELOAD_STARTED;
+    __atomic_store_n(&state->phase,PC_RELOAD_PRIOR_WAIT,__ATOMIC_RELEASE);
+    return PC_RELOAD_STARTED;
   }
-  PcBankResult prepared={0};
-  const int made=state->ops.prepare(state->context,&state->selection,&prepared);
-  if (pc_reload_phase(state)!=PC_RELOAD_PREPARING) {
-    state->ops.discard(state->context,&prepared);return PC_RELOAD_STARTED;
-  }
-  if (!made || !pc_reload_result_valid(&state->selection,&prepared)) {
-    state->ops.discard(state->context,&prepared);
-    pc_reload_finish(state,PC_RELOAD_REASON_PREPARE_FAILED,0,0);return PC_RELOAD_STARTED;
-  }
-  if (!state->ops.play_valid(state->context,&state->selection,intent)) {
-    state->ops.discard(state->context,&prepared);
-    pc_reload_finish(state,PC_RELOAD_REASON_STALE_PLAY,0,0);return PC_RELOAD_STARTED;
-  }
-  if (pc_reload_phase(state)!=PC_RELOAD_PREPARING) {
-    state->ops.discard(state->context,&prepared);return PC_RELOAD_STARTED;
-  }
-  pc_reload_lock(state);
-  state->prepared=prepared;state->prepared_live=1;state->request_issued=1;
-  __atomic_store_n(&state->phase,PC_RELOAD_WAITING,__ATOMIC_RELEASE);
-  pc_reload_unlock(state);
-  /* Request may synchronously reach a test/native mount callback. Publish the
-   * immutable preparation first, with no policy lock held across native code. */
-  if (!state->ops.request(state->context,PC_RELOAD_LOAD_LABEL)) {
-    state->request_issued=0;
-    pc_reload_finish(state,PC_RELOAD_REASON_REQUEST_UNAVAILABLE,0,0);
-  }
+  pc_reload_prepare_request(state);
   return PC_RELOAD_STARTED;
 }
 
@@ -298,7 +306,7 @@ static inline int pc_reload_release(PcReload *state, const PcReloadBorrow *borro
 static inline void pc_reload_cancel(PcReload *state) {
   if (!state || state->initialized!=PC_RELOAD_INITIALIZED || state->finishing) return;
   const uint32_t phase=pc_reload_phase(state);
-  if (phase==PC_RELOAD_PREPARING || phase==PC_RELOAD_WAITING)
+  if (phase==PC_RELOAD_PREPARING || phase==PC_RELOAD_WAITING || phase==PC_RELOAD_PRIOR_WAIT)
     pc_reload_finish(state,PC_RELOAD_REASON_CANCELLED,0,state->request_issued!=0);
 }
 
@@ -306,6 +314,24 @@ static inline void pc_reload_tick(PcReload *state, uint64_t now_ms) {
   if (!state || state->initialized!=PC_RELOAD_INITIALIZED || state->finishing) return;
   pc_reload_collect(state);
   const uint32_t phase=pc_reload_phase(state);
+  if (phase==PC_RELOAD_PRIOR_WAIT) {
+    if (!state->ops.play_valid(state->context,&state->selection,state->intent)) {
+      pc_reload_finish(state,PC_RELOAD_REASON_STALE_PLAY,0,0);return;
+    }
+    int busy=1;
+    if (!state->ops.busy(state->context,PC_RELOAD_LOAD_LABEL,&busy)) {
+      pc_reload_finish(state,PC_RELOAD_REASON_LOADER_UNAVAILABLE,0,0);return;
+    }
+    if (busy) {
+      if (now_ms-state->started_ms>=state->timeout_ms)
+        pc_reload_finish(state,PC_RELOAD_REASON_PRIOR_LOAD_TIMEOUT,0,0);
+      return;
+    }
+    state->started_ms=now_ms; /* Our own request receives its full bounded wait. */
+    __atomic_store_n(&state->phase,PC_RELOAD_PREPARING,__ATOMIC_RELEASE);
+    pc_reload_prepare_request(state);
+    return;
+  }
   if (phase==PC_RELOAD_DRAINING) {
     int busy=1;
     if (state->ops.busy(state->context,PC_RELOAD_LOAD_LABEL,&busy) && !busy) {

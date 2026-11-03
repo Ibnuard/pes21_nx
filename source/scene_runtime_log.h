@@ -46,7 +46,17 @@ static inline void scene_runtime_begin(void) {
   }
   FILE *file=fopen("scene-runtime.log","wb");
   if (file) {
-    fputs("FootballNX scene v100 session\n",file);
+#if PES_MINI_SOCCER_EXPERIMENT
+    fputs("FootballNX scene v131 Mini Soccer session\n",file);
+    fputs("mini v131: continuous textured outer ground; urban horizon; forward goal-kick ball with full native run-up\n",file);
+#else
+    fputs("FootballNX scene v131 session\n",file);
+#endif
+    fputs("review v131: held-LS directional skills; defensive COM admission and adapted FL26 distance policy\n",file);
+    fputs("review v130: native directional skills; complete COM ownership; verified local input routing\n",file);
+    fputs("review v126: full-roster preset restore; native settings return ABI; office admission; live drag frame input; mirrored pitch snow\n",file);
+    fputs("review v125: reserve-to-bench ordering; bounded first-load Kick Off wait; isolated graphics context lifecycle\n",file);
+    fputs("review v124: bench scrolling and carry; atomic preset restore; native set-piece identity mapping\n",file);
     fputs("review v100: random climate; analog scroll; loading popup; consolidated production assets; trophy gain\n",file);
     fputs("review v96: local Login Register Logout; corrected Competition routes; centered pack selection and position badges; ten-minute fixtures with preserved legacy replays and weekly archive; scheduled LIVE badges; measured Old Trafford paint alignment; owned PCM WAVE mixer candidate\n",file);
     fputs("review v95: one-action welcome; centered single-club Manager plan; two-column Match Centre; saved league news; centered footer; possession and restart dot tape\n",file);
@@ -92,7 +102,11 @@ static inline void scene_runtime_begin(void) {
     fputs("camera policy: STADIUM-V2 suspended; native STADIUM retained\n",file);
 #endif
 #if !PESNX_ENTRANCE_CANARY_ENABLED
+#if PES_MINI_SOCCER_EXPERIMENT
+    fputs("entrance trace: disabled; Mini Soccer uses separate stock scene, ordinary modes retain installed intro\n",file);
+#else
     fputs("entrance trace: disabled; native lifecycle retained; installed CPK selects the intro\n",file);
+#endif
 #endif
 #ifdef NEAR_CAMERA_TRACE
     fputs("near-camera trace v43: CPU/GPU spans; corrected mesh snapshots; core/EXT/OES buffer outcomes; deferred until non-play\n",file);

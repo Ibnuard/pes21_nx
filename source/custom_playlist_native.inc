@@ -8,7 +8,7 @@ static float (*playlist_native_volume)(const char *);
 static const char playlist_native_category[] = "OptVol_Menu_Music";
 static int playlist_native_owned, playlist_native_previous_mute;
 static int playlist_native_failed, playlist_native_starved;
-static uint32_t playlist_native_revision, playlist_native_attempts;
+static uint32_t playlist_native_revision, playlist_native_attempts, playlist_native_scene;
 static uint32_t playlist_native_input_notices;
 static uint64_t playlist_native_next_check, playlist_native_empty_since;
 static float playlist_native_gain;
@@ -42,16 +42,26 @@ static void custom_playlist_native_tick(int menu_active, uint64_t now) {
     playlist_native_revision = revision;
     playlist_native_failed = 0;
     playlist_native_attempts = 0;
+    playlist_native_scene = CUSTOM_PLAYLIST_SCENE_OFF;
     playlist_native_input_notices = 0;
     playlist_native_next_check = 0;
   }
   if (!custom_playlist_enabled() || !menu_active) {
     custom_playlist_native_release();
     playlist_native_attempts = 0;
+    playlist_native_scene = CUSTOM_PLAYLIST_SCENE_OFF;
     playlist_native_next_check = 0;
     return;
   }
   if (playlist_native_failed) return; /* OFF -> ON starts a fresh attempt. */
+  if ((uint32_t)menu_active != playlist_native_scene) {
+    /* A confirmed frontend handoff may rebuild native playback control.
+     * Keep the mute/PCM lease, but give the new scene its bounded acquisition
+     * budget. Repeated overrides within one scene still fail after three. */
+    playlist_native_scene = (uint32_t)menu_active;
+    playlist_native_attempts = 0;
+    playlist_native_next_check = 0;
+  }
   const uint32_t input_notices = custom_playlist_input_warnings();
   const uint32_t new_notices = input_notices & ~playlist_native_input_notices;
   if (new_notices & CUSTOM_PLAYLIST_INPUT_FORMAT)

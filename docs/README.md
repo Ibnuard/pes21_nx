@@ -3,8 +3,38 @@
 The repository root contains only the standard project entry documents.
 Subsystem notes and historical implementation audits live here.
 
+## Mini Soccer experiment
+
+- [Ground, full goal-kick approach and defensive controls v131](MINI_SOCCER_REVIEW_V131.md)
+- [Outer-ground textures and packed UV verification v131](MINI_SOCCER_ARENA_V131.md)
+- [Forward goal-kick placement with full native approach v131](MINI_SOCCER_SETPIECES_V131.md)
+- [Directional skills while continuously steering v131](NATIVE_SKILL_CONTROLS_V131.md)
+- [COM admission and adapted FL26 defensive distance v131](COM_DEFENCE_V131.md)
+- [City scenery, native skills and COM review v130](MINI_SOCCER_REVIEW_V130.md)
+- [Open athletics venue and camera clearance v130](MINI_SOCCER_ARENA_V130.md)
+- [Landscaped arena, audio, goal kicks and physical fence v129](MINI_SOCCER_REVIEW_V129.md)
+- [Mini Arena scenery and cooked mesh verification v129](MINI_SOCCER_ARENA_V129.md)
+- [Crowd-only sound and referee visibility v129](MINI_SOCCER_AUDIO_REFEREE_V129.md)
+- [Compact goal-kick preparation v129](MINI_SOCCER_SETPIECES_V129.md)
+- [Shorter pitch, stock intro, corners and open arena v128](MINI_SOCCER_REVIEW_V128.md)
+- [Parametric Mini Arena and cooked geometry verification](MINI_SOCCER_ARENA_V128.md)
+- [Six-a-side corner formation evidence and checks](MINI_SOCCER_SETPIECES_V128.md)
+- [Opt-in offline 6v6 prototype v127](MINI_SOCCER_EXPERIMENT_V127.md)
+- [Native six-player admission, identity mapping and probe coverage](MINI-SOCCER-NATIVE-PLAYERS.md)
+
 ## Manager League review
 
+- [Formation, live drag and snow review v126](GAMEPLAN_MATCH_REVIEW_V126.md)
+- [Newly saved preset restoration and native settings ABI v126](GAMEPLAN_PRESET_REVIEW_V126.md)
+- [Master League Game Plan repeated entry v126](MASTER_GAMEPLAN_REOPEN_V126.md)
+- [Snow coverage on both pitch halves v126](SNOW_PITCH_COVERAGE_V126.md)
+- [Bench registration, startup and cumulative update review v125](BENCH_STARTUP_REVIEW_V125.md)
+- [Fresh-install Kick Off admission and package audit v125](KICKOFF_FRESH_UPDATE_V125.md)
+- [Graphics context ownership and lifetime review v125](RENDER_CONTEXT_LIFETIME_V125.md)
+- [Windows playlist audio converter](PLAYLIST_CONVERTER.md)
+- [Shared Game Plan scrolling, preset transactions and build v124](GAMEPLAN_REVIEW_V124.md)
+- [Native set-piece roles and preset member identity v124](GAMEPLAN_ROLE_BINDING_V124.md)
+- [Custom Playlist loading continuity and application version 2.1.0 / v123](CUSTOM_PLAYLIST_V123.md)
 - [Custom Playlist mislabeled AAC/MP4 input and failed-track recovery v122](CUSTOM_PLAYLIST_V122.md)
 - [Custom Playlist gain, bounded decoding and recovery v121](CUSTOM_PLAYLIST_V121.md)
 - [Registration picker, COM ownership, corner helper and menu playlist v120](MANAGER_REVIEW_V120.md)
@@ -56,6 +86,9 @@ Subsystem notes and historical implementation audits live here.
 
 ## Runtime, controls, and UI
 
+- [Native directional skill controls v130](NATIVE_SKILL_CONTROLS_V130.md)
+- [COM ownership and native input ABI v130](COM_DEFENCE_V130.md)
+- [Local FL26 gameplay comparison and port limits v130](FL26_GAMEPLAY_COMPARISON_V130.md)
 - [Cup, League, Master League and Online League audit with confirmed client bugs](COMPETITION_AUDIT_V113.md)
 - [v113 competition audit fixes and deployed API retest](COMPETITION_FIXES_V113.md)
 - [Backend v113 deployment retest: ranking, phase flow, publication and recovery](MANAGER_BACKEND_RETEST_V113.md)

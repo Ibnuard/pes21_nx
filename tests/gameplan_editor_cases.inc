@@ -111,6 +111,163 @@ static void test_drag(void) {
   pes_controller_custom_prematch_gameplan_pad_event(1, 0, previous[1], 0, 0); tick(16);
   assert(!s->position_dragging && mock_squads[1].saved == 2);
 }
+static void live_pad_frame(uint32_t ms) {
+  mock_now += (uint64_t)ms * 1000000u;
+  production_pad_editor_tick();
+}
+static void test_live_frame_drag(void) {
+  live_gameplan_window = (void *)1;
+  /* The native child opens the editor, but held gestures must keep advancing
+   * on Pad::Update frames even without another native UI callback. */
+  for (uint32_t side = 0; side < 2; ++side) {
+    PrematchGameplanSide *s = &exhibition_gameplan_sides[side];
+    s->field_focus = 5;
+    const uint8_t x = s->players[5].pitch_x, y = s->players[5].pitch_y;
+    TmpdbFormationValue other = mock_squads[side].formation[1];
+    sample(side, PES_GAMEPLAN_BUTTON_A, 0, 0);
+    live_pad_frame(16);
+    assert(s->position_dragging == 2);
+    for (unsigned frame = 0; frame < 20; ++frame) live_pad_frame(16);
+    assert(s->position_dragging == 1);
+    for (unsigned frame = 0; frame < 30; ++frame) {
+      sample(side, PES_GAMEPLAN_BUTTON_A, 1, -1);
+      live_pad_frame(16);
+    }
+    assert(s->players[5].pitch_x > x && s->players[5].pitch_y < y);
+    sample(side, 0, 0, 0); live_pad_frame(16);
+    assert(!s->position_dragging && mock_squads[side].saved == 1);
+    uint8_t saved_x = s->players[5].pitch_x, saved_y = s->players[5].pitch_y;
+    prematch_gameplan_refresh_side(side);
+    assert(s->players[5].pitch_x == saved_x && s->players[5].pitch_y == saved_y);
+    assert(memcmp(&other, &mock_squads[side].formation[1], sizeof(other)) == 0);
+  }
+}
+static void test_bench_target_hold(void) {
+  for (uint32_t live = 0; live < 2; ++live) {
+  live_gameplan_window = live ? (void *)1 : NULL;
+  for (uint32_t side = 0; side < 2; ++side) {
+    PrematchGameplanSide *s = &exhibition_gameplan_sides[side];
+    s->substitute_area = PES_PREMATCH_GAMEPLAN_AREA_BENCH;
+    tap(side, PES_GAMEPLAN_BUTTON_A);
+    assert(s->selected_area == PES_PREMATCH_GAMEPLAN_AREA_BENCH);
+    tap(side, PES_GAMEPLAN_BUTTON_LEFT);
+    assert(s->substitute_area == PES_PREMATCH_GAMEPLAN_AREA_FIELD);
+    TmpdbFormationValue before = mock_squads[side].formation[0];
+    sample(side, PES_GAMEPLAN_BUTTON_A, 0, 0); tick(16); tick(400);
+    assert(s->position_dragging != 1 && s->selected_area == PES_PREMATCH_GAMEPLAN_AREA_BENCH);
+    sample(side, PES_GAMEPLAN_BUTTON_A, 1, 1); tick(32);
+    sample(side, 0, 0, 0); tick(16);
+    assert(mock_bench_swaps == live * 2u + side + 1u && !s->position_dragging);
+    assert(s->selected_area == PREMATCH_GAMEPLAN_NO_SELECTION);
+    assert(!memcmp(&before, &mock_squads[side].formation[0], sizeof(before)));
+  }
+  }
+}
+static void test_bench_drag(void) {
+  for (uint32_t live = 0; live < 2; ++live) {
+  live_gameplan_window = live ? (void *)1 : NULL;
+  for (uint32_t side = 0; side < 2; ++side) {
+    PrematchGameplanSide *s = &exhibition_gameplan_sides[side];
+    s->substitute_area = PES_PREMATCH_GAMEPLAN_AREA_BENCH;
+    sample(side, PES_GAMEPLAN_BUTTON_A, 0, 0); tick(16); tick(400);
+    assert(s->position_dragging == 3 && s->selected_area == PES_PREMATCH_GAMEPLAN_AREA_BENCH);
+    sample(side, PES_GAMEPLAN_BUTTON_A | PES_GAMEPLAN_BUTTON_LEFT, -1, 0); tick(16);
+    assert(s->substitute_area == PES_PREMATCH_GAMEPLAN_AREA_FIELD);
+    sample(side, PES_GAMEPLAN_BUTTON_A, 0, 0); tick(16);
+    sample(side, PES_GAMEPLAN_BUTTON_A | PES_GAMEPLAN_BUTTON_UP, 0, -1); tick(16);
+    assert(s->selected_area == PES_PREMATCH_GAMEPLAN_AREA_BENCH && s->position_dragging == 3);
+    sample(side, 0, 0, 0); tick(16);
+    assert(mock_bench_swaps == live * 2u + side + 1u && !s->position_dragging);
+    assert(s->selected_area == PREMATCH_GAMEPLAN_NO_SELECTION);
+  }
+  }
+  // Cancel and disconnect must not turn a carry into an accidental drop.
+  PrematchGameplanSide *s = &exhibition_gameplan_sides[0];
+  s->substitute_area = PES_PREMATCH_GAMEPLAN_AREA_BENCH;
+  sample(0, PES_GAMEPLAN_BUTTON_A, 0, 0); tick(16);
+  sample(0, PES_GAMEPLAN_BUTTON_A | PES_GAMEPLAN_BUTTON_LEFT, -1, 0); tick(16);
+  sample(0, PES_GAMEPLAN_BUTTON_A | PES_GAMEPLAN_BUTTON_B, 0, 0); tick(16);
+  sample(0, 0, 0, 0); tick(16);
+  assert(!s->position_dragging && mock_bench_swaps == 4 && s->selected_area == PREMATCH_GAMEPLAN_NO_SELECTION);
+  s->substitute_area = PES_PREMATCH_GAMEPLAN_AREA_BENCH;
+  sample(0, PES_GAMEPLAN_BUTTON_A, 0, 0); tick(16);
+  pes_controller_custom_prematch_gameplan_pad_event(0, 0, previous[0], 0, 0); tick(16);
+  assert(!s->position_dragging && mock_bench_swaps == 4 && s->selected_area == PREMATCH_GAMEPLAN_NO_SELECTION);
+  // A short bench tap coalesced across HID polls still selects exactly once.
+  previous[0] = PES_GAMEPLAN_BUTTON_CONNECTED;
+  sample(0, PES_GAMEPLAN_BUTTON_A, 0, 0); sample(0, 0, 0, 0); tick(16);
+  assert(s->selected_area == PES_PREMATCH_GAMEPLAN_AREA_BENCH && !s->position_dragging && mock_bench_swaps == 4);
+}
+static void test_bench_scroll(void) {
+  for (uint32_t live = 0; live < 2; ++live) {
+  live_gameplan_window = live ? (void *)1 : NULL;
+  for (uint32_t side = 0; side < 2; ++side) {
+    PrematchGameplanSide *s = &exhibition_gameplan_sides[side];
+    s->bench_count = 29; s->player_count = 40; s->bench_focus = 0;
+    for (uint32_t i=11;i<40;++i) {
+      s->players[i].starting=0;s->players[i].member_id=s->players[i].order_no=i;
+    }
+    s->substitute_area = PES_PREMATCH_GAMEPLAN_AREA_BENCH;
+    s->selected_area = PES_PREMATCH_GAMEPLAN_AREA_FIELD;s->selected_index = 4;s->field_focus = 4;
+    sample(side,PES_GAMEPLAN_BUTTON_DOWN,0,1);tick(16);
+    assert(s->bench_focus==1);
+    tick(319);assert(s->bench_focus==1);
+    tick(1);assert(s->bench_focus==2);
+    tick(99);assert(s->bench_focus==2);
+    tick(1);assert(s->bench_focus==3);
+    for(unsigned i=0;i<40;i++)tick(100);
+    assert(s->bench_focus==28 && s->selected_area==PES_PREMATCH_GAMEPLAN_AREA_FIELD && s->selected_index==4);
+    sample(side,0,0,0);tick(16);
+    assert(!s->bench_repeat_direction && !s->bench_repeat_at_ns);
+    sample(side,PES_GAMEPLAN_BUTTON_UP,0,-1);tick(16);
+    for(unsigned i=0;i<40;i++)tick(100);
+    assert(s->bench_focus==0 && s->field_focus==4 && s->selected_index==4);
+    sample(side,0,0,0);tick(16);
+    tap(side,PES_GAMEPLAN_BUTTON_A);
+    assert(mock_bench_swaps==live*2u+side+1u && s->selected_area==PREMATCH_GAMEPLAN_NO_SELECTION);
+  }
+  }
+  // Held movement on the pitch edits coordinates, never the bench window.
+  PrematchGameplanSide *s=&exhibition_gameplan_sides[0];
+  s->substitute_area=PES_PREMATCH_GAMEPLAN_AREA_FIELD;s->bench_focus=17;
+  begin_drag(0);
+  for(unsigned i=0;i<20;i++){sample(0,PES_GAMEPLAN_BUTTON_A|PES_GAMEPLAN_BUTTON_DOWN,0,1);tick(100);}
+  assert(s->bench_focus==17 && !s->bench_repeat_direction);
+  sample(0,0,0,0);tick(16);
+}
+static void test_bench_reorder_input(void) {
+  for(uint32_t live=0;live<2;live++) {
+    live_gameplan_window=live?(void*)1:NULL;
+    for(uint32_t side=0;side<2;side++) {
+      PrematchGameplanSide *s=&exhibition_gameplan_sides[side];
+      s->bench_count=29;s->player_count=40;s->bench_focus=28;
+      for(uint32_t i=11;i<40;i++) {
+        s->players[i].starting=0;s->players[i].member_id=s->players[i].order_no=i;
+      }
+      s->substitute_area=PES_PREMATCH_GAMEPLAN_AREA_BENCH;
+      s->selected_area=s->selected_index=PREMATCH_GAMEPLAN_NO_SELECTION;
+      const unsigned before=mock_bench_reorders;
+      tap(side,PES_GAMEPLAN_BUTTON_A); // Bottom reserve selected.
+      assert(s->selected_area==PES_PREMATCH_GAMEPLAN_AREA_BENCH&&s->selected_index==28);
+      sample(side,PES_GAMEPLAN_BUTTON_UP,0,-1);tick(16);
+      for(unsigned i=0;i<40;i++)tick(100); // Scroll all the way to registered bench.
+      sample(side,0,0,0);tick(16);
+      assert(s->bench_focus==0&&s->selected_index==28);
+      tap(side,PES_GAMEPLAN_BUTTON_A);
+      assert(mock_bench_reorders==before+!live);
+      if(live)assert(s->selected_index==28); // Pause cannot change registration.
+      else assert(s->selected_area==PREMATCH_GAMEPLAN_NO_SELECTION);
+      s->selected_area=s->selected_index=PREMATCH_GAMEPLAN_NO_SELECTION;s->bench_focus=28;
+      sample(side,PES_GAMEPLAN_BUTTON_A,0,0);tick(16);tick(300);
+      sample(side,PES_GAMEPLAN_BUTTON_A|PES_GAMEPLAN_BUTTON_UP,0,-1);tick(16);
+      for(unsigned i=0;i<40;i++)tick(100);
+      assert(s->bench_focus==0&&s->selected_index==28&&s->position_dragging==3);
+      sample(side,0,0,0);tick(16); // Drop onto another bench row.
+      assert(!s->position_dragging&&mock_bench_reorders==before+2u*!live);
+      assert(mock_bench_swaps==0); // Never substitutes an unrelated field player.
+    }
+  }
+}
 static void test_dpad(void) {
   for (uint32_t side = 0; side < 2; side++) {
     exhibition_gameplan_sides[side].field_focus = 5;
@@ -363,10 +520,11 @@ static void test_loading(void) {
   main_menu_2p_transition_kind = 2; main_menu_2p_transition_active = 1;
   kickoff_loading_armed = 0;
   kickoff_loading_reveal();
-  assert(main_menu_2p_transition_active == 1);
+  assert(main_menu_2p_transition_active == 1 && !playlist_stops);
   kickoff_loading_armed = 1;
   kickoff_loading_reveal();
   assert(!main_menu_2p_transition_active && !main_menu_2p_transition_kind && !kickoff_loading_armed);
+  assert(playlist_stops == 1);
   main_menu_2p_transition_kind = 1; main_menu_2p_transition_active = 1;
   kickoff_loading_reveal();
   assert(main_menu_2p_transition_active == 1);
@@ -374,6 +532,7 @@ static void test_loading(void) {
   kickoff_loading_reveal();
   assert(main_menu_2p_transition_active == 1 && main_menu_2p_transition_kind == 1);
   assert(!kickoff_loading_armed);
+  assert(playlist_stops == 1);
 }
 static void test_condition_toggle_is_per_side(void) {
   assert(!exhibition_gameplan_sides[0].condition_mode);
@@ -402,6 +561,11 @@ int main(int argc, char **argv) {
   assert(argc == 2); setup();
   if (!strcmp(argv[1], "tap")) test_tap();
   else if (!strcmp(argv[1], "drag")) test_drag();
+  else if (!strcmp(argv[1], "live-frame-drag")) test_live_frame_drag();
+  else if (!strcmp(argv[1], "bench-target-hold")) test_bench_target_hold();
+  else if (!strcmp(argv[1], "bench-drag")) test_bench_drag();
+  else if (!strcmp(argv[1], "bench-scroll")) test_bench_scroll();
+  else if (!strcmp(argv[1], "bench-reorder")) test_bench_reorder_input();
   else if (!strcmp(argv[1], "dpad")) test_dpad();
   else if (!strcmp(argv[1], "edges")) test_edges();
   else if (!strcmp(argv[1], "role")) test_role();

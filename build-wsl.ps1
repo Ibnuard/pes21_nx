@@ -19,7 +19,8 @@ param(
   [switch]$Diagnostics,
   [switch]$PerfTrace,
   [switch]$NearCameraTrace,
-  [switch]$StartupRenderAudit
+  [switch]$StartupRenderAudit,
+  [switch]$MiniSoccerExperiment
 )
 
 $ErrorActionPreference = "Stop"
@@ -34,6 +35,7 @@ $oldDiagnostics = $env:PES21_NX_DIAGNOSTICS
 $oldPerfTrace = $env:PES21_NX_PERF_TRACE
 $oldNearCameraTrace = $env:PES21_NX_NEAR_CAMERA_TRACE
 $oldStartupRenderAudit = $env:PES21_NX_STARTUP_RENDER_AUDIT
+$oldMiniSoccerExperiment = $env:PES21_NX_MINI_SOCCER_EXPERIMENT
 $oldJobs = $env:PES21_NX_BUILD_JOBS
 $oldLtoJobs = $env:PES21_NX_LTO_JOBS
 $oldOutputRoot = $env:PES21_NX_BUILD_OUTPUT_ROOT
@@ -118,6 +120,7 @@ try {
   $env:PES21_NX_PERF_TRACE = if ($PerfTrace) { "1" } else { "0" }
   $env:PES21_NX_NEAR_CAMERA_TRACE = if ($NearCameraTrace) { "1" } else { "0" }
   $env:PES21_NX_STARTUP_RENDER_AUDIT = if ($StartupRenderAudit) { "1" } else { "0" }
+  $env:PES21_NX_MINI_SOCCER_EXPERIMENT = if ($MiniSoccerExperiment) { "1" } else { "0" }
   $env:PES21_NX_BUILD_JOBS = if ($Jobs -gt 0) { "$Jobs" } else { "" }
   $env:PES21_NX_LTO_JOBS = if ($LtoJobs -gt 0) { "$LtoJobs" } else { "auto" }
   $env:PES21_NX_BUILD_OUTPUT_ROOT = $buildOutputRoot
@@ -155,6 +158,7 @@ try {
   $env:WSLENV += ":PES21_NX_MASTER_LEAGUE_CATALOG/p"
   $env:WSLENV += ":PES21_NX_NEAR_CAMERA_TRACE"
   $env:WSLENV += ":PES21_NX_STARTUP_RENDER_AUDIT"
+  $env:WSLENV += ":PES21_NX_MINI_SOCCER_EXPERIMENT"
   $env:WSLENV += ":PES21_NX_LTO_JOBS"
 
   $buildScript = @'
@@ -232,6 +236,7 @@ link_build_id=$(
       "PERF_TRACE=${PES21_NX_PERF_TRACE:-0}" \
       "NEAR_CAMERA_TRACE=${PES21_NX_NEAR_CAMERA_TRACE:-0}" \
       "STARTUP_RENDER_AUDIT=${PES21_NX_STARTUP_RENDER_AUDIT:-0}" \
+      "PES_MINI_SOCCER_EXPERIMENT=${PES21_NX_MINI_SOCCER_EXPERIMENT:-0}" \
       "LTO_JOBS=$lto_jobs" \
       "PES_PESDB_AUTHORITATIVE_OVR=${PES21_NX_PESDB_AUTHORITATIVE_OVR:-1}" \
       "PES_PLAYER_MIGRATION_CANARY=${PES21_NX_PLAYER_MIGRATION_CANARY:-0}" \
@@ -245,6 +250,7 @@ make -j"$jobs" \
   PERF_TRACE="${PES21_NX_PERF_TRACE:-0}" \
   NEAR_CAMERA_TRACE="${PES21_NX_NEAR_CAMERA_TRACE:-0}" \
   STARTUP_RENDER_AUDIT="${PES21_NX_STARTUP_RENDER_AUDIT:-0}" \
+  PES_MINI_SOCCER_EXPERIMENT="${PES21_NX_MINI_SOCCER_EXPERIMENT:-0}" \
   PES_PESDB_AUTHORITATIVE_OVR="${PES21_NX_PESDB_AUTHORITATIVE_OVR:-1}" \
   PES_PLAYER_MIGRATION_CANARY="${PES21_NX_PLAYER_MIGRATION_CANARY:-0}" \
   PES_LOOSE_CPK_FULL="${PES21_NX_LOOSE_CPK_FULL:-0}" \
@@ -294,6 +300,7 @@ cp pes21_nx.nacp "$PES21_NX_BUILD_OUTPUT_ROOT/"
   $env:PES21_NX_LTO_JOBS = $oldLtoJobs
   $env:PES21_NX_PLAYER_COMMENTARY_CATALOG = $oldPlayerCommentaryCatalog
   $env:PES21_NX_STARTUP_RENDER_AUDIT = $oldStartupRenderAudit
+  $env:PES21_NX_MINI_SOCCER_EXPERIMENT = $oldMiniSoccerExperiment
   $env:PES21_NX_NEAR_CAMERA_TRACE = $oldNearCameraTrace
   $env:PES21_NX_MASTER_LEAGUE_CATALOG = $oldMasterLeagueCatalog
   if ($null -eq $oldProjectRoot) {

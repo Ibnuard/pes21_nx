@@ -17,7 +17,7 @@ def test_checked_install_and_native_first_lifecycle():
     source = (ROOT/'source/ue4_hooks.c').read_text()
     reveal = function(source, 'kickoff_loading_reveal')
     include = (ROOT/'source/native_prematch_reveal.inc').as_posix()
-    build_and_run(cc, r'''
+    build_and_run(cc, '#include "' + (ROOT/'source/custom_playlist.h').as_posix() + '"\n' + r'''
 #include <assert.h>
 #include <stdint.h>
 #include <string.h>
@@ -26,6 +26,11 @@ enum {MAIN_MENU_2P_TRANSITION_NONE, MAIN_MENU_2P_TRANSITION_VS, OTHER};
 static uint32_t kickoff_loading_armed, main_menu_2p_transition_kind;
 static uint32_t main_menu_2p_transition_active;
 static unsigned calls, notes, rmw, failure;
+static unsigned playlist_stops;
+static uint64_t scene_runtime_ms(void){return 100;}
+void custom_playlist_publish(int scene,uint64_t now){
+  assert(scene==CUSTOM_PLAYLIST_SCENE_OFF && now==100);++playlist_stops;
+}
 #define debugPrintf(...) ((void)0)
 #define __atomic_exchange_n(p,v,o) (++rmw,__atomic_exchange_n((p),(v),(o)))
 static void native(void *p) { assert(p==(void *)42); ++calls; }
@@ -66,11 +71,11 @@ int main(void) {
   kickoff_loading_armed=1;main_menu_2p_transition_kind=MAIN_MENU_2P_TRANSITION_VS;
   main_menu_2p_transition_active=1;
   native_prematch_entrance_start((void *)42);
-  assert(calls==1 && notes==1 && !kickoff_loading_armed);
+  assert(calls==1 && notes==1 && !kickoff_loading_armed && playlist_stops==1);
   assert(!main_menu_2p_transition_active && main_menu_2p_transition_kind==0);
   const unsigned before=rmw;
   for(unsigned i=0;i<100000;i++)kickoff_loading_reveal();
-  assert(rmw==before); /* Ordinary gameplay cannot write this cache line. */
+  assert(rmw==before && playlist_stops==1); /* No repeated UI/audio writes in ordinary gameplay. */
   native_prematch_entrance_start((void *)42);
   assert(calls==2 && notes==1); /* No recursion; no repeated journal writes. */
   main_menu_2p_transition_kind=OTHER;main_menu_2p_transition_active=1;
@@ -80,6 +85,7 @@ int main(void) {
   /* No-entrance mode retains the existing card/live-gameplay fallback. */
   kickoff_loading_armed=1;main_menu_2p_transition_kind=MAIN_MENU_2P_TRANSITION_VS;
   kickoff_loading_reveal();assert(!main_menu_2p_transition_active);
+  assert(playlist_stops==2);
 }
 ''')
 

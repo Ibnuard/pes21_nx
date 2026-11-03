@@ -43,7 +43,12 @@ static uint32_t native_mode=13, native_move_selected=1, fixture_inits, setups, l
 static uint32_t common_inits, additional_inits, player_inits, cpu, actual_user=42,home_user=999;
 static unsigned char parameter[32], common_user[16];
 static int master_league_plan_restore_pending;
+static int manager_league_plan_restore_pending;
 #define ML_CURRENT_PLAN_SLOT 3
+#define MANAGER_LEAGUE_CURRENT_PLAN_SLOT ML_CURRENT_PLAN_SLOT
+/* This fixture exercises ordinary local matches. Manager seeding is a no-op
+ * outside its office, as in the production adapter. */
+static int manager_league_native_plan_seed(void) { return 1; }
 static struct {uint32_t field_count,bench_count;} exhibition_gameplan_sides[2];
 static void common_init(void *p) {memset(p,0xff,0x218);common_inits++;}
 static void additional_init(void *p) {

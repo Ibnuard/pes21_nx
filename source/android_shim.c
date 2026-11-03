@@ -2893,13 +2893,15 @@ void android_input_poll(void) {
   else if (cinematic_active)
     emit_replay_pad_input(controller_connected || controller_connected_p2,
                           replay_pad_buttons);
+  else if (custom_prematch_gameplan_active)
+    // The live Pause child still publishes a native cursor heartbeat while
+    // our editor owns raw HID. Do not send a second stream to the hidden child.
+    disable_native_pad_bridge();
   else if (gameplan_cursor_active)
     emit_virtual_cursor_pad_input(cursor_connected, cursor_buttons,
                                   cursor_context,
                                   pause_cursor_p2 ? profile_p2 : profile_p1);
   else if (pause_camera_active)
-    disable_native_pad_bridge();
-  else if (custom_prematch_gameplan_active)
     disable_native_pad_bridge();
   else if (custom_postmatch_active)
     disable_native_pad_bridge();

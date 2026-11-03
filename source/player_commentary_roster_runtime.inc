@@ -10,6 +10,7 @@
 #define PC_ROSTER_PREFIX "Commentary/players-v59/"
 static PcReload player_commentary_reload;
 static uint32_t player_commentary_roster_enabled;
+static uint32_t player_commentary_failure_reason;
 static uint64_t player_commentary_play_intent, player_commentary_ready_key;
 static uint64_t player_commentary_ready_generation;
 /* These two fields and mounted policy rows share the same short metadata lock. */
@@ -27,6 +28,32 @@ static PcReloadNativeBusy player_commentary_native_busy;
 static PcReloadNativeMountId player_commentary_native_mount_id;
 static const char *(*player_commentary_typed_original)(
     const void *, const uint32_t *, const uint64_t *, uint32_t, uint32_t);
+
+static const char *player_commentary_failure_line(uint32_t index) {
+  const uint32_t reason=__atomic_load_n(&player_commentary_failure_reason,__ATOMIC_ACQUIRE);
+  if (index>2u) return "";
+  switch (reason) {
+  case PC_RELOAD_REASON_PRIOR_LOAD_TIMEOUT:
+  case PC_RELOAD_REASON_TIMEOUT:
+    return index==0u ? "Commentary loading did not finish in time." : index==1u
+        ? "Return to the main menu, then try Kick Off again."
+        : "If this repeats, restart the game.";
+  case PC_RELOAD_REASON_PREPARE_FAILED:
+    return index==0u ? "Commentary assets could not be prepared." : index==1u
+        ? "Recopy FootballNX.assets from the matching update."
+        : "Restart the game after copying completes.";
+  case PC_RELOAD_REASON_MOUNT_MISSING:
+  case PC_RELOAD_REASON_MOUNT_FAILED:
+  case PC_RELOAD_REASON_MOUNT_ID:
+    return index==0u ? "English commentary could not be loaded safely." : index==1u
+        ? "Check the base game's Download folder, then restart."
+        : "Keep scene-runtime.log if the problem repeats.";
+  default:
+    return index==0u ? "Commentary was not ready for Kick Off." : index==1u
+        ? "Return to the main menu and try again."
+        : "Keep scene-runtime.log if the problem repeats.";
+  }
+}
 
 static int player_commentary_capture_selection(PcSelection *out) {
   player_commentary_snapshot_error=1u;
@@ -201,10 +228,14 @@ static void player_commentary_release_loading(void *context, uint64_t intent,
   __atomic_store_n(&main_menu_2p_prematch_hub_active, 1u, __ATOMIC_RELEASE);
   __atomic_store_n(&main_menu_2p_prematch_hub_input_pending, 0u, __ATOMIC_RELEASE);
   main_menu_2p_prematch_hub_input_armed[0] = 0;
-  char note[128];
-  snprintf(note, sizeof(note), "v59 generation=%llu reason=%u; returned to setup",
-           (unsigned long long)generation, reason);
+  char note[256];
+  snprintf(note, sizeof(note), "v125 generation=%llu reason=%u; returned to setup: %s",
+           (unsigned long long)generation, reason, pc_reload_reason_message(reason));
   scene_runtime_note("player commentary", note);
+  if (reason!=PC_RELOAD_REASON_CANCELLED && reason!=PC_RELOAD_REASON_STALE_PLAY) {
+    __atomic_store_n(&player_commentary_failure_reason,reason,__ATOMIC_RELEASE);
+    main_menu_info_open(MAIN_MENU_INFO_KICKOFF);
+  }
 }
 
 static void *player_commentary_clone_roster(const void *base, uint32_t base_bytes,
@@ -308,7 +339,7 @@ static void player_commentary_roster_invalidate(void) {
 static void player_commentary_roster_tick(void) {
   if (!player_commentary_roster_enabled) return;
   const uint32_t phase = pc_reload_phase(&player_commentary_reload);
-  if (phase == PC_RELOAD_WAITING || phase == PC_RELOAD_DRAINING ||
+  if (phase == PC_RELOAD_PRIOR_WAIT || phase == PC_RELOAD_WAITING || phase == PC_RELOAD_DRAINING ||
       player_commentary_reload.prepared_live)
     pc_reload_tick(&player_commentary_reload, exhibition_search_focus_now_ms());
   /* A prior native request must drain before baseline Play can resume. Never

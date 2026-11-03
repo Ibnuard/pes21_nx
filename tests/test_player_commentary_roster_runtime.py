@@ -93,6 +93,13 @@ static void scene_runtime_note(const char *category,const char *message) {
   assert(category && message);notes++;
 }
 enum { MAIN_MENU_2P_TRANSITION_NONE,MAIN_MENU_2P_TRANSITION_LOADING,MAIN_MENU_2P_TRANSITION_VS };
+enum { MAIN_MENU_INFO_KICKOFF=7 };
+static unsigned kickoff_notices;
+static const char *player_commentary_failure_line(uint32_t index);
+static void main_menu_info_open(uint32_t page) {
+  assert(page==MAIN_MENU_INFO_KICKOFF);kickoff_notices++;
+  for(uint32_t i=0;i<3;i++)assert(strlen(player_commentary_failure_line(i))<=80u);
+}
 static uint32_t main_menu_2p_team_selector_active,main_menu_2p_prematch_hub_active=1;
 static uint32_t main_menu_2p_prematch_hub_input_pending,main_menu_2p_transition_active;
 static uint32_t main_menu_2p_transition_kind,main_menu_2p_prematch_hub_input_armed[2]={1,1};
@@ -354,6 +361,49 @@ int main(void) {
 ''')
 
 
+def test_first_launch_startup_commentary_load_waits_then_resumes_actual_hub_play(tmp_path):
+    compile_run(tmp_path, r'''
+int main(void) {
+  environment();install();native_busy_value=1;
+  assert(!player_commentary_roster_play_gate());
+  assert(pc_reload_phase(&player_commentary_reload)==PC_RELOAD_PRIOR_WAIT);
+  assert(main_menu_2p_transition_active && !main_menu_2p_prematch_hub_active);
+  assert(!native_requests && !player_commentary_reload.prepared_live);
+  for(now_ms=1;now_ms<500;now_ms++)player_commentary_roster_tick();
+  assert(!native_requests && !main_menu_2p_prematch_hub_active);
+  native_busy_value=0;player_commentary_roster_tick();
+  assert(native_requests==1 && pc_reload_phase(&player_commentary_reload)==PC_RELOAD_WAITING);
+  assert(!main_menu_2p_prematch_hub_active && main_menu_2p_transition_active);
+  mount_players();native_busy_value=0;now_ms++;player_commentary_roster_tick();
+  assert(player_commentary_roster_resume_pending() && main_menu_2p_prematch_hub_input_pending==3);
+  assert(player_commentary_roster_play_gate());
+  main_menu_2p_prematch_hub_input_pending=0;main_menu_2p_prematch_hub_active=0;
+  for(unsigned i=0;i<20;i++){now_ms++;player_commentary_roster_tick();}
+  assert(native_requests==1 && !main_menu_2p_prematch_hub_input_pending);
+  cleanup();return 0;
+}
+''')
+
+
+def test_first_launch_timeout_returns_usable_hub_without_owning_native_request(tmp_path):
+    compile_run(tmp_path, r'''
+int main(void) {
+  environment();install();native_busy_value=1;
+  assert(!player_commentary_roster_play_gate());
+  now_ms=29999;player_commentary_roster_tick();
+  assert(main_menu_2p_transition_active && !main_menu_2p_prematch_hub_active);
+  now_ms++;player_commentary_roster_tick();
+  assert(player_commentary_reload.terminal_reason==PC_RELOAD_REASON_PRIOR_LOAD_TIMEOUT);
+  assert(main_menu_2p_prematch_hub_active && !main_menu_2p_transition_active);
+  assert(kickoff_notices==1 && strstr(player_commentary_failure_line(0),"time"));
+  assert(!native_requests && native_busy_value && !player_commentary_reload.prepared_live);
+  native_busy_value=0;now_ms++;player_commentary_roster_tick();
+  assert(!main_menu_2p_prematch_hub_input_pending);
+  cleanup();return 0;
+}
+''')
+
+
 def test_actual_typed_lookup_uses_own_p0_preserves_native_and_never_inherits_unknown(tmp_path):
     compile_run(tmp_path, r'''
 int main(void) {
@@ -429,6 +479,7 @@ int main(void) {
   player_commentary_roster_tick();
   assert(player_commentary_reload.terminal_reason==PC_RELOAD_REASON_MOUNT_FAILED);
   assert(main_menu_2p_prematch_hub_active && !main_menu_2p_transition_active && !player_commentary_active_generation);
+  assert(kickoff_notices==1 && strstr(player_commentary_failure_line(1),"Download"));
   assert(!player_commentary_roster_resume_pending() && !player_commentary_reload.prepared_live);
   cleanup();return 0;
 }
@@ -441,6 +492,7 @@ int main(void) {
   environment();install();assert(!player_commentary_roster_play_gate());
   assert(!native_requests && player_commentary_reload.terminal_reason==PC_RELOAD_REASON_PREPARE_FAILED);
   assert(main_menu_2p_prematch_hub_active && !main_menu_2p_transition_active);
+  assert(kickoff_notices==1 && strstr(player_commentary_failure_line(1),"FootballNX.assets"));
   assert(!main_menu_2p_prematch_hub_input_pending && !player_commentary_reload.prepared_live);
   cleanup();return 0;
 }
@@ -454,6 +506,7 @@ int main(void) {
   now_ms=30000;player_commentary_roster_tick();
   assert(player_commentary_reload.terminal_reason==PC_RELOAD_REASON_TIMEOUT);
   assert(main_menu_2p_prematch_hub_active && !main_menu_2p_transition_active && !player_commentary_reload.prepared_live);
+  assert(kickoff_notices==1);
   native_busy_value=0;now_ms++;player_commentary_roster_tick();
   assert(pc_reload_phase(&player_commentary_reload)==PC_RELOAD_TERMINAL);
   assert(!main_menu_2p_prematch_hub_input_pending && native_requests==1);
@@ -463,6 +516,7 @@ int main(void) {
   player_commentary_roster_tick();
   assert(!main_menu_2p_prematch_hub_active && !main_menu_2p_prematch_hub_input_pending);
   assert(!player_commentary_active_generation && native_requests==2);
+  assert(kickoff_notices==1); /* Selector cancellation does not open an error. */
   cleanup();return 0;
 }
 ''')
