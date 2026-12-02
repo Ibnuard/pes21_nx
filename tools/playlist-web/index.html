@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Siapkan musikmu untuk FootballNX. Konversi audio atau video ke MP3 langsung di browser, tanpa upload file.">
+  <meta name="theme-color" content="#082c68">
+  <title>Playlist Converter — FootballNX</title>
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./src/style.css">
+  <script type="module" src="./src/app.mjs"></script>
+</head>
+<body>
+  <header class="topbar shell">
+    <a class="brand" href="./" aria-label="FootballNX Playlist Converter"><span class="brand-mark" aria-hidden="true">F<span>NX</span></span><span>FOOTBALLNX<small>THE COMMUNITY GAME</small></span></a>
+    <span class="edition">PLAYLIST CONVERTER <b>WEB / 01</b></span>
+    <button class="help-link" id="help-button">Panduan <span aria-hidden="true">↗</span></button>
+  </header>
+
+  <main class="shell">
+    <section class="hero" aria-labelledby="title">
+      <div class="hero-copy"><div class="eyebrow"><span></span> YOUR PRE-MATCH SOUNDTRACK</div>
+        <h1 id="title">YOUR CLUB.<br><em>YOUR SOUND.</em></h1>
+        <p>Musik pilihanmu, siap untuk menu FootballNX.<br>Ubah audio atau video ke MP3 langsung di browser.</p>
+        <div class="privacy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6zM8 12l3 3 5-6"/></svg>File tetap di perangkatmu. Tanpa upload.</div>
+      </div>
+      <div class="sound-art" aria-hidden="true"><div class="pitch-grid"></div><span class="art-label">FOOTBALLNX / AUDIO DEPT.</span><div class="record"><div class="record-core"><span>FNX</span><i></i><b>27</b></div></div><div class="art-caption"><span>MADE FOR<br>YOUR MATCHDAY.</span><div class="equalizer"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div></div>
+    </section>
+
+    <section class="converter" aria-label="Konversi playlist">
+      <div class="converter-heading"><div><span class="section-number">01—</span><h2>SIAPKAN PLAYLIST</h2></div><span class="local-badge">PROSES LOKAL</span></div>
+      <div class="workbench">
+        <div class="upload-panel" id="drop-zone">
+          <div class="upload-icon" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M24 31V7m-8 8 8-8 8 8M8 29v10h32V29"/></svg></div>
+          <h3>Masukkan musikmu.</h3><p>Tarik file ke sini, atau pilih<br>dari perangkatmu.</p>
+          <button class="choose-button" id="add-button"><span aria-hidden="true">＋</span> Tambah file</button>
+          <input type="file" id="file-input" multiple accept="audio/*,video/*,.mp3,.mp4,.m4a,.aac,.wav,.flac,.ogg,.opus,.wma,.webm,.mkv,.mov,.avi,.aiff,.alac" hidden>
+          <div class="formats">MP3 · MP4 · M4A · WAV · FLAC <span>dan format audio/video lainnya</span></div>
+          <p class="limits">Maks. 128 MB per file · 128 lagu</p>
+        </div>
+        <div class="queue-panel">
+          <div class="queue-heading"><h3>Antrean <span id="file-count">00</span></h3><button class="text-button" id="clear-button" disabled>Kosongkan</button></div>
+          <div id="queue-empty" class="queue-empty"><div class="empty-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><h3>Setiap matchday punya soundtrack.</h3><p>Tambahkan lagu pertamamu.<br>Konversi dimulai setelah kamu klik Convert.</p></div>
+          <ul id="queue" class="queue" aria-label="Daftar file"></ul>
+          <p class="notice" id="notice" role="status" hidden></p>
+          <div class="output-profile"><span>PROFIL OUTPUT</span><strong>MP3</strong><span>48 kHz</span><span>Stereo</span><span>192 kb/s</span><span class="profile-lock" title="Profil mengikuti playlist FootballNX" aria-label="Profil tetap">⌑</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="next-steps" aria-label="Setelah konversi"><div><span class="step-index">02</span><div><h3>Unduh hasilnya</h3><p>Simpan MP3 satu per satu atau sekaligus sebagai ZIP.</p></div></div><div><span class="step-index">03</span><div><h3>Pindahkan ke SD card</h3><p>Salin MP3 ke <code>switch/pes21_nx/playlist/</code>, lalu aktifkan Custom Playlist.</p></div></div></section>
+    <footer class="footer"><span>FOOTBALLNX · COMMUNITY TOOLS</span><button class="text-button" id="about-button">Tentang &amp; lisensi ↗</button></footer>
+  </main>
+
+  <div class="action-dock"><div class="shell dock-inner"><div class="run-status"><div class="status-line"><span class="status-dot" id="status-dot"></span><strong id="status-text" role="status" aria-live="polite">Siap saat kamu siap.</strong></div><span id="status-detail">Tambahkan file untuk mulai.</span><progress id="progress" max="100" value="0" aria-label="Progres konversi" hidden></progress></div><div class="dock-buttons"><button class="secondary-button" id="zip-button" hidden>Unduh semua ZIP <span aria-hidden="true">↓</span></button><button class="secondary-button" id="cancel-button" hidden>Batalkan</button><button class="primary-button" id="convert-button" disabled>Convert ke MP3 <span aria-hidden="true">→</span></button></div></div></div>
+
+  <dialog id="help-dialog" aria-labelledby="help-title"><form method="dialog"><button class="dialog-close" aria-label="Tutup panduan">×</button></form><span class="eyebrow">PLAYLIST / QUICK START</span><h2 id="help-title">MUSIKMU, DI MENU GAME.</h2><ol><li><strong>Tambah audio atau video.</strong> File hanya masuk antrean. Konversi tidak berjalan otomatis.</li><li><strong>Klik Convert ke MP3.</strong> Saat pertama kali, browser mengunduh mesin konversi sekitar 32 MB. Lagu diproses di perangkatmu dan hasilnya diperiksa.</li><li><strong>Unduh MP3 atau ZIP.</strong> Jika memilih ZIP, ekstrak terlebih dahulu.</li><li><strong>Salin ke SD card.</strong><code>switch/pes21_nx/playlist/</code>Taruh MP3 langsung di folder ini, bukan subfolder.</li><li><strong>Aktifkan Custom Playlist.</strong> Di Settings, pilih ON. Jika sudah ON, ubah OFF lalu ON untuk membaca lagu baru.</li></ol><p class="dialog-note">Custom Playlist untuk BGM menu. Musik berhenti saat pertandingan. File asli tidak diubah.</p><details><summary>Batas versi web</summary><p>Gunakan browser modern dan biarkan tab terbuka selama konversi. Maksimal 128 MB per file, 128 file, dan 192 MB hasil per antrean. Unduh dan kosongkan antrean untuk lanjut. File besar lebih cocok diproses dengan converter EXE. Dukungan input mengikuti codec; video tanpa audio, file rusak, dan media berproteksi bisa gagal.</p></details></dialog>
+
+  <dialog id="about-dialog" aria-labelledby="about-title"><form method="dialog"><button class="dialog-close" aria-label="Tutup informasi">×</button></form><span class="eyebrow">FOOTBALLNX / WEB 1.0</span><h2 id="about-title">DIBUAT UNTUK PLAYLIST-MU.</h2><p>Konversi dan verifikasi dijalankan di browser lewat WebAssembly. Aplikasi tidak mengunggah atau menyimpan lagumu di server. Daftar file dan hasil hilang ketika halaman ditutup atau dimuat ulang.</p><p>Halaman memuat mesin FFmpeg 0.12.10 dari jsDelivr saat dibutuhkan. Koneksi internet diperlukan untuk pemuatan tersebut. Setelah mesin siap, konversi tidak memakai API backend.</p><p>FFmpeg / LAME untuk audio; ffmpeg.wasm untuk worker; fflate untuk ZIP. Font Barlow Condensed dan DM Sans. <a href="./licenses.html" target="_blank" rel="noopener">Lihat lisensi dan sumber ↗</a></p></dialog>
+</body>
+</html>

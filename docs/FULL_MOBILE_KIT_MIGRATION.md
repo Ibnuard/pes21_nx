@@ -110,3 +110,25 @@ For branding alone, `--refresh-branding --badge-atlas CURRENT_ATLAS
 --paired-build-id CURRENT_LOOSE_ID` on `build_full_mobile_kit_migration.py`
 preserves the latest team crests (including Palmeiras and Indonesia). Never
 revert to the archived generic atlas after adding or updating club crests.
+
+## Football Life 2027 offline kit update
+
+`tools/stage_fl27_mobile_kits.py` uses the verified FL27 transfer mapping for
+playable clubs. National teams require a matching ID and name in FL27. The
+Mobile selector supplies the destination slots and must match the team
+identities used for the transfer plan.
+
+The tool stages the regular home, away, and first goalkeeper kits and updates
+the home and away hub previews. For Sider-mapped teams, it uses the first two
+entries in `order.ini` and the first entry in `gk_order.ini`. It converts the
+body and back-number textures and applies the Sider kit descriptor fields.
+Teams with incomplete source sets keep their installed kits. Alternate kits
+and competition-specific Sider orders are outside this update. [Sider's PES21
+kit field layout](https://github.com/pes-modding/sider7/blob/master/kitinfo.cpp)
+
+Pass the roster update directory containing `LooseCpk/manifest.txt` as
+`--roster-update`. Repeat `--fallback` for other install layers containing
+the remaining CPKs. The tool resolves every baseline archive by the roster
+manifest's size and hash. Install the resulting LooseCpk delta over its
+matching roster pair. The pair ID stays the same because the delta changes
+only uniform data and, where needed, the real-kit flag in `Team.bin`.

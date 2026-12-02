@@ -20,7 +20,8 @@ class LeagueOvertimeTests(unittest.TestCase):
             (work / 'league_overtime_frontend.inc').write_text((ROOT / 'source/competition_frontend.c').read_text().replace(
                 '#include "ue4_hooks.h"', '#include <ue4_hooks.h>'))
             core = ['competition_entry_draft.c', 'cup_tournament.c', 'cup_save.c',
-                    'league_tournament.c', 'league_save.c', 'master_league.c',
+                    'league_tournament.c', 'mini_soccer_competition.c', 'mini_soccer_story.c',
+                    'mini_soccer_save.c', 'league_save.c', 'master_league.c',
                     'master_league_save.c', 'master_league_frontend.c', 'manager_league_dummy.c',
                     'manager_league_client.c', 'manager_league_online.c', 'manager_online_json.c',
                     'manager_online_http.c', 'loading_popup.c', 'manager_league_motion.c',
@@ -29,5 +30,6 @@ class LeagueOvertimeTests(unittest.TestCase):
             subprocess.run([compiler, '-std=c11', '-Wall', '-Wextra', '-Werror',
                             '-I', str(work), '-I', str(ROOT / 'source'), '-I', str(ROOT / 'tests'),
                             str(ROOT / 'tests/test_league_overtime.c'),
+                            str(ROOT / 'tests/mini_soccer_story_runtime_stub.c'),
                             *[str(ROOT / 'source' / name) for name in core], '-pthread', '-o', str(exe)], check=True)
             subprocess.run([str(exe)], cwd=work, check=True, timeout=30)

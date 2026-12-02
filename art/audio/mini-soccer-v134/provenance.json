@@ -1,0 +1,210 @@
+{
+  "model": "hexgrad/Kokoro-82M",
+  "model_version": "1.0",
+  "onnx_release": "https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0",
+  "weights_sha256": "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5",
+  "voices_sha256": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
+  "license": "https://huggingface.co/hexgrad/Kokoro-82M/blob/main/LICENSE",
+  "voice_policy": "Named stock synthetic voices; no person reference or custom voice cloning",
+  "hardware_listening_verified": false,
+  "authoring_versions": {
+    "kokoro-onnx": "0.4.9",
+    "onnxruntime": "1.23.2",
+    "numpy": "2.3.5",
+    "soundfile": "0.14.0"
+  },
+  "clips": [
+    {
+      "id": "hey_near",
+      "prompt": "Hey!",
+      "voice_preset": "am_michael",
+      "speed": 1.05,
+      "sample_rate": 24000,
+      "duration_s": 0.704,
+      "generation_s": 1.36,
+      "sha256": "cfd475291ff2cdc3169e42f8b3ffcf11ce56b35095a1f6ece83a9d6a8ff70c25",
+      "processed_sha256": "2457af43102f47cc96a8b75ef6c83e6d220dcd6d668dfa96b53653b23891a4f1",
+      "processing": {
+        "source_crop_s": null,
+        "trim_start_s": 0.06,
+        "trim_end_s": 0.54,
+        "frames": 23040,
+        "peak_dbfs": -6,
+        "filter_hz": [
+          130,
+          6800
+        ],
+        "edge_fade_ms": 5
+      }
+    },
+    {
+      "id": "here",
+      "prompt": "Over here!",
+      "voice_preset": "am_fenrir",
+      "speed": 1.12,
+      "sample_rate": 24000,
+      "duration_s": 0.704,
+      "generation_s": 0.61,
+      "sha256": "06ce2b7b58a192403fc503d5c2fc88ef142aaa1ea4efb1c87479410b455abe6e",
+      "processed_sha256": "ea9368bd85e1ff0bdfe5747b33d5860696b260f6f06077e4715c9ebbfddb69a2",
+      "processing": {
+        "source_crop_s": null,
+        "trim_start_s": 0.0,
+        "trim_end_s": 0.68,
+        "frames": 32640,
+        "peak_dbfs": -6,
+        "filter_hz": [
+          130,
+          6800
+        ],
+        "edge_fade_ms": 5
+      }
+    },
+    {
+      "id": "come_on",
+      "prompt": "Come on!",
+      "voice_preset": "bm_lewis",
+      "speed": 1.15,
+      "sample_rate": 24000,
+      "duration_s": 0.6613333333333333,
+      "generation_s": 0.73,
+      "sha256": "5fb45955d0a433fce301c07b70e0066b0ac67171a2394bba559a83b042c48ea8",
+      "processed_sha256": "7d1aa5c8f7f82e731e1f3fdadeae97f7ebd75a72f65a7e681a4208d17cc2f12b",
+      "processing": {
+        "source_crop_s": null,
+        "trim_start_s": 0.0,
+        "trim_end_s": 0.57,
+        "frames": 27360,
+        "peak_dbfs": -6,
+        "filter_hz": [
+          130,
+          6800
+        ],
+        "edge_fade_ms": 5
+      }
+    },
+    {
+      "id": "hey_far",
+      "prompt": "Hey! Hey!",
+      "voice_preset": "am_fenrir",
+      "speed": 1.02,
+      "sample_rate": 24000,
+      "duration_s": 0.7466666666666667,
+      "generation_s": 0.61,
+      "sha256": "79af226f3b848c7147fbdfe9a0444c2244be63f7236646e65469ab7acd90741a",
+      "processed_sha256": "ef9f1dc6a2f3e55337126e1a52301a77d7d516e4885f5dd61f7abcccf76e051a",
+      "processing": {
+        "source_crop_s": null,
+        "trim_start_s": 0.01,
+        "trim_end_s": 0.69,
+        "frames": 32640,
+        "peak_dbfs": -6,
+        "filter_hz": [
+          130,
+          6800
+        ],
+        "edge_fade_ms": 5
+      }
+    },
+    {
+      "id": "lets_go",
+      "prompt": "Let's go!",
+      "voice_preset": "am_puck",
+      "speed": 1.12,
+      "sample_rate": 24000,
+      "duration_s": 0.7466666666666667,
+      "generation_s": 0.53,
+      "sha256": "d2d48c3aaa84f5e88aaa969e09ae35c310bb86eaed8bac2b3df1c98e47e49d1d",
+      "processed_sha256": "6209dddbe5c46f52dcd40f90ca1a4e323a51378e6601bf533da7df2e5311a563",
+      "processing": {
+        "source_crop_s": null,
+        "trim_start_s": 0.0,
+        "trim_end_s": 0.66,
+        "frames": 31680,
+        "peak_dbfs": -6,
+        "filter_hz": [
+          130,
+          6800
+        ],
+        "edge_fade_ms": 5
+      }
+    },
+    {
+      "id": "oi",
+      "prompt": "Oi!",
+      "voice_preset": "bm_lewis",
+      "speed": 1.05,
+      "sample_rate": 24000,
+      "duration_s": 0.5546666666666666,
+      "generation_s": 0.55,
+      "sha256": "07e2d11093b74a2c961c9f5957b201d25b0a74191383f8609b21e6cbb013bc05",
+      "processed_sha256": "672257cc6d82c24dfec12fa4c93dcd8fa6e69596578985c6c56a2bd1ffcf2c3f",
+      "processing": {
+        "source_crop_s": null,
+        "trim_start_s": 0.0,
+        "trim_end_s": 0.48,
+        "frames": 23040,
+        "peak_dbfs": -6,
+        "filter_hz": [
+          130,
+          6800
+        ],
+        "edge_fade_ms": 5
+      }
+    },
+    {
+      "id": "on_me",
+      "prompt": "Here! Here!",
+      "voice_preset": "am_michael",
+      "speed": 1.16,
+      "sample_rate": 24000,
+      "duration_s": 0.9173333333333333,
+      "generation_s": 0.7,
+      "sha256": "909eef876ef1f2b21f2b2f8de5192475e047ba0bf065670354a134180af44585",
+      "processed_sha256": "6d9df705e5caf14a2d048924fa31fe1fa6a8233dfa8c10969c87d937b3778286",
+      "processing": {
+        "source_crop_s": null,
+        "trim_start_s": 0.05,
+        "trim_end_s": 0.74,
+        "frames": 33120,
+        "peak_dbfs": -6,
+        "filter_hz": [
+          130,
+          6800
+        ],
+        "edge_fade_ms": 5
+      }
+    },
+    {
+      "id": "yeah",
+      "prompt": "Yeah!",
+      "voice_preset": "am_eric",
+      "speed": 1.12,
+      "sample_rate": 24000,
+      "duration_s": 0.6256666666666667,
+      "generation_s": 1.38,
+      "sha256": "a31c59c384089a603538493d3bc3c6c4895ceb491e35f3f48a6c252c877cec3e",
+      "processed_sha256": "b54b9a06e995b6955000ea983eea0f03eddc61068c0d2cd97747bbb6a4ef97bf",
+      "processing": {
+        "source_crop_s": null,
+        "trim_start_s": 0.0,
+        "trim_end_s": 0.59,
+        "frames": 28320,
+        "peak_dbfs": -6,
+        "filter_hz": [
+          130,
+          6800
+        ],
+        "edge_fade_ms": 5
+      }
+    }
+  ],
+  "asset": "Audio/mini-court-v134.bin",
+  "bank_bytes": 463760,
+  "bank_sha256": "7b07b9f21b8c806a05a34d2180de0ac0c78422e8273268ce02deee477144fd9f",
+  "bank_fnv64": "8ec38c524ba564b2",
+  "sample_rate": 48000,
+  "channels": 1,
+  "pcm": "signed 16-bit little endian",
+  "native_recordings_used": false
+}

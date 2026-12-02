@@ -12,15 +12,17 @@ ROOT = Path(__file__).resolve().parents[1]
 PRELUDE = r"""
 #include <stdint.h>
 #include <assert.h>
+#include <string.h>
 static uint32_t match_result_final_seen, exhibition_settings_extra_time;
 static uint32_t exhibition_settings_penalties, match_result_extra_time_started;
 static uint32_t match_result_half_menu_seen;
 static uint32_t home, away, stub_phase, stub_leg;
-static uint32_t local_rematch_valid, cup, league, career, manager;
+static uint32_t local_rematch_valid, cup, league, career, manager, mini;
 static uint32_t local_rematch_transition_abi_ok=1;
 static uint32_t local_rematch_request, local_rematch_menu_ready;
 static int competition_frontend_cup_match_active(void) { return cup; }
 static int competition_frontend_league_match_active(void) { return league; }
+static int competition_frontend_mini_match_active(void) { return mini; }
 static int ml_frontend_match_active(void) { return career; }
 static int manager_dummy_plan_editor(void) { return manager; }
 static uint8_t first_home, first_away;
@@ -68,8 +70,8 @@ class ResultFlowTests(unittest.TestCase):
 int main(void) {
   uint32_t a[4];
   local_rematch_valid=1;
-  for (int mode=0; mode<5; ++mode) {
-    cup=mode==1; league=mode==2; career=mode==3; manager=mode==4;
+  for (int mode=0; mode<6; ++mode) {
+    cup=mode==1; league=mode==2; career=mode==3; manager=mode==4; mini=mode==5;
     stub_phase=MATCH_PHASE_END;
     assert(match_result_action_list(MATCH_RESULT_SURFACE_FULL_MENU,a)==(mode?1:3));
     if (!mode) {
@@ -86,7 +88,7 @@ int main(void) {
     assert(match_result_action_list(MATCH_RESULT_SURFACE_HALF_MENU,a)==3);
     assert(a[1]==MATCH_RESULT_ACTION_NEXT);
   }
-  cup=league=career=manager=0;stub_phase=MATCH_PHASE_END;
+  cup=league=career=manager=mini=0;stub_phase=MATCH_PHASE_END;
   local_rematch_transition_abi_ok=0;
   assert(match_result_action_list(MATCH_RESULT_SURFACE_FULL_MENU,a)==1);
   assert(a[0]==MATCH_RESULT_ACTION_BACK_TO_MENU);
@@ -132,6 +134,29 @@ int main(void) {
 }
 """
         build_and_run(self.compiler, harness(self.hooks, body))
+
+    def test_mini_result_returns_to_competition_without_rematch(self):
+        source = harness(self.hooks, r'''
+static uint32_t pes_controller_match_result_skin(void) {
+  return MATCH_RESULT_SURFACE_FULL_MENU;
+}
+''') + function(self.hooks, "pes_controller_match_result_card_label") + r'''
+int main(void) {
+  uint32_t actions[4];
+  mini = 1u;local_rematch_valid = 1u;stub_phase = MATCH_PHASE_END;
+  assert(!local_rematch_allowed());
+  assert(match_result_action_list(MATCH_RESULT_SURFACE_FULL_MENU, actions) == 1u);
+  assert(actions[0] == MATCH_RESULT_ACTION_BACK_TO_MENU);
+  assert(!strcmp(pes_controller_match_result_card_label(0), "BACK TO COMPETITION"));
+  assert(!pes_controller_match_result_card_label(1)[0]);
+  mini = 0u;
+  assert(local_rematch_allowed());
+  assert(match_result_action_list(MATCH_RESULT_SURFACE_FULL_MENU, actions) == 3u);
+  assert(!strcmp(pes_controller_match_result_card_label(2), "TOP TO MENU"));
+  return 0;
+}
+'''
+        build_and_run(self.compiler, source)
 
     def test_full_time_cards_follow_live_phase(self):
         # The live phase names the continuation, so the card row must ignore the

@@ -94,7 +94,7 @@ static int mini_setpiece_goalkick_targets(const void *match, const void *ai,
   if (direction != 1 && direction != -1) return 0;
   const uint8_t *entries = (const uint8_t *)match + 0x1708u;
   if (taker >= 22u || taker / 11u != owner || !entries[taker]) return 0;
-  uint8_t orders[5];
+  uint8_t orders[MINI_SOCCER_PLAYERS_PER_SIDE - 1u];
   unsigned count = 0, total = 0, keepers = 0;
   for (unsigned order = 0; order < 11u; ++order) {
     const unsigned player = side * 11u + order;
@@ -105,7 +105,7 @@ static int mini_setpiece_goalkick_targets(const void *match, const void *ai,
     if (count == sizeof(orders)) return 0;
     orders[count++] = (uint8_t)order;
   }
-  if (total < 4u || total > 6u || keepers != 1u || !count) return 0;
+  if (total < 4u || total > MINI_SOCCER_PLAYERS_PER_SIDE || keepers != 1u || !count) return 0;
   for (unsigned i = 1; i < count; ++i) {
     const uint8_t order = orders[i];
     const uint32_t role = mini_setpiece_u32(ai, 0x4c00u + order * 4u);
@@ -115,17 +115,24 @@ static int mini_setpiece_goalkick_targets(const void *match, const void *ai,
     }
     orders[j] = order;
   }
-  static const float attack_x[5] = {-0.40f, -0.40f, -0.02f, -0.02f, 0.48f};
-  static const float defend_x[5] = {-0.10f, -0.10f, 0.26f, 0.26f, 0.50f};
-  static const float z[5] = {-0.52f, 0.52f, -0.38f, 0.38f, 0.0f};
-  const float *x = owner == side ? attack_x : defend_x;
-  for (unsigned i = 0; i < count; ++i)
-    positions[orders[i]] = (MiniSoccerVector){field[0] * x[i], 0.0f, field[1] * z[i]};
+  for (unsigned i = 0; i < count; ++i) {
+    float x, z;
+    if (i + 1u == count) { // Keep an outlet after an injury or dismissal.
+      x = owner == side ? 0.48f : 0.50f; z = 0.0f;
+    } else if (i < 2u) {
+      x = owner == side ? -0.40f : -0.10f; z = i ? 0.52f : -0.52f;
+    } else {
+      const unsigned midfielders = count - 3u;
+      z = midfielders > 1u ? -0.48f + 0.96f * (float)(i - 2u) / (float)(midfielders - 1u) : 0.0f;
+      x = owner == side ? -0.02f : (z == 0.0f ? 0.14f : 0.26f);
+    }
+    positions[orders[i]] = (MiniSoccerVector){field[0] * x, 0.0f, field[1] * z};
+  }
   return 1;
 }
 
 /* Bounded equivalent of Team::SetOffencePlayerNumCornerKick. The native rule
- * selects 4/5/6 regardless of admission; in 6v6 that consumes every available
+ * selects 4/5/6 regardless of admission; in 7v7 that consumes every available
  * outfield player. Only this experiment uses the actual available count. */
 static void mini_setpiece_offence_count(void *team) {
   if (!team || !mini_setpiece_registry || !mini_setpiece_team_ai) return;
@@ -179,7 +186,7 @@ static int mini_setpiece_targets(const void *match, const void *ai,
   if (!(ball_z >= -width - 2.0f && ball_z <= width + 2.0f)) return 0;
   const float near = ball_z * (float)direction < 0.0f ? -1.0f : 1.0f;
   const uint8_t *entries = (const uint8_t *)match + 0x1708u;
-  uint8_t orders[5];
+  uint8_t orders[MINI_SOCCER_PLAYERS_PER_SIDE - 1u];
   unsigned total = 0, keepers = 0, available = 0;
   uint16_t candidates = 0;
   for (unsigned order = 0; order < 11u; ++order) {
@@ -195,7 +202,7 @@ static int mini_setpiece_targets(const void *match, const void *ai,
     orders[available++] = (uint8_t)order;
     candidates |= (uint16_t)(1u << order);
   }
-  if (total < 4u || total > 6u || keepers != 1u || !available) return 0;
+  if (total < 4u || total > MINI_SOCCER_PLAYERS_PER_SIDE || keepers != 1u || !available) return 0;
   if (owner == side && (taker >= 22u || taker / 11u != side || !entries[taker]))
     return 0;
 

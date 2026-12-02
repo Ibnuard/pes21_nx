@@ -1,0 +1,30 @@
+Use case: ui-mockup revision, matching an existing game UI rather than redesigning it.
+Asset type: 16:9 fullscreen FootballNX Mini Soccer Game Plan visual proposal.
+Input 1 is the user's EXISTING Game Plan screenshot. It is the authoritative visual reference. Copy its native interface styling closely. Input 2 is the previous two-player concept: use it ONLY for the seven-player rosters and the requirement to show two teams at once. Discard its redesigned cards, oversized icons, badges and typography.
+
+The user explicitly wants the existing Game Plan design reused. Only change the on-field arrangement to seven players per team, and replace PRESET with TACTIC. Show two default-sized team panels, one left and one right, at the same time for local P1/P2.
+
+Preserve from input 1: ice-white/light-blue geometric background; plain rectangular navy header with crest at left, compact white club name and small cyan ownership subtitle; native condensed stencil-style type; plain dark-green rectangular pitch with subtle alternating horizontal bands and simple white pitch lines; small floating player portrait cutouts with a narrow BLACK role/rating strip below and a plain white name line below that; the PALE BLUE SIMPLE BENCH ROWS with position chip, player name and right-aligned rating; low compact TEXT-ONLY bottom buttons with blue selected fill, white unselected fill and light border; navy controller-helper strip with circular/shoulder button sprites. These surfaces should look like the user's existing screenshot, not like the previous illustrated redesign.
+
+Do NOT add a bench title bar, bench portrait thumbnails, oversized action icons, blue rounded nameplate boxes under field players, lime frames around panels, controller gamepad symbols, large P1/P2 chips, a global GAME PLAN title, descriptive paragraphs, new info panels or a different palette. Retain the native small pointer at the lower-right of the focused element, not a redesigned large P1/P2 badge pointer. The sprite focus belongs on the seven on-field player portraits; all surrounding UI remains familiar.
+
+Layout reference in 1280x720 units (render at crisp 16:9 high resolution):
+Left group x23 width608; right group x649 width608; narrow central gutter. Each header y18 h86. Pitch within each group x(group+12), y112, w356, h468. Bench x(group+376), y112, w220, h468. Seven pale-blue bench rows fill that height with narrow white gaps and a slim scroll rail. Each group's four existing plain action buttons span x(group), y598, h56. Footer y666 h54. Preserve default panel sizes and font scale; don't enlarge headers or shrink the whole editor to fit unnecessary decoration.
+
+LEFT HEADER: Barcelona crest, "FC BARCELONA"; below it cyan "P1 HOME". Small right-aligned header metadata "SPIRIT 99  POWER 2280" in the existing style.
+RIGHT HEADER: Manchester United crest, "MANCHESTER UNITED"; below it cyan "P2 AWAY". Small right-aligned metadata "SPIRIT 99  POWER 2260" in the same style. Metadata is illustrative.
+
+ON-FIELD: both pitches have EXACTLY SEVEN player sprites, one keeper plus six outfield players, arranged in 2-3-1 with the goalkeeper at the bottom. Both pitch orientations are the same. Each sprite uses a modest native-style cutout portrait, narrow black position/rating strip and readable white short name without a blue card background. Keep good empty space around the seven sprites. Use a short "2-3-1" label bottom-left inside each pitch.
+Left, top to bottom: Raphinha (CF 90); midfield Pedri (CMF 89), De Jong (CMF 87), Gavi (CMF 84); defenders Kounde (CB 86), Cubarsi (CB 83); keeper Joan Garcia (GK 84). Exactly 1+3+2+1 = SEVEN.
+Right, top to bottom: Cunha (CF 86); midfield Mbeumo (RMF 84), B. Fernandes (CMF 88), Amad (LMF 82); defenders De Ligt (CB 85), Maguire (CB 81); keeper Lammens (GK 80). Exactly 1+3+2+1 = SEVEN.
+Illustrative portraits, names and ratings only; no eleven-player positions or placeholders. Keep each portrait/name unit about the existing native size (roughly 67x68 pixels in the 1280x720 guide), not the very large card sprites in input 2. Midfield players must not overlap.
+
+BENCH: match the simple rows of input 1 EXACTLY in style, no portraits and no BENCH heading. Seven visible rows per side with slim scroll rail. Each has a small colored position chip on the left, player name in the middle, numerical overall on the right.
+Left sample rows: RWF Yamal 89; CF Ferran 82; AMF Fermin 81; LB Balde 82; CB Eric Garcia 80; GK Ter Stegen 86; DMF Casado 79.
+Right sample rows: CF Sesko 83; CMF Mainoo 81; DMF Ugarte 82; RB Dalot 81; LB Shaw 80; CB Martinez 83; GK Bayindir 77.
+
+BOTTOM BUTTONS PER SIDE: "SUBSTITUTE", "FORMATION", "TACTIC", "POSITIONS". All plain text-only like the existing screenshot. PRESET must not appear anywhere. Both sides initially focus SUBSTITUTE with the original blue fill; other three buttons white. A small native white/cyan pointer rests at the lower-right of each focused SUBSTITUTE button. Do not add player-selection brackets in this root-menu overview.
+
+FOOTER: the original navy helper bar with two compact helper groups, one below each team, matching the existing two-controller root menu. Left: "A SELECT", "B HUB", "R CONDITION". Right: "A SELECT", "B READY", "R CONDITION". Keep the white native button sprites and low compact type. No new unified helper design or ZL button in this native root view.
+
+Final check: fourteen starting players overall, exactly seven on each pitch, two team panels, same surrounding interface design as input 1, only the on-field seven-player arrangement and TACTIC menu replacement differ. No extra captions, watermarks, emulator window chrome or device frames.

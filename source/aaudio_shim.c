@@ -11,6 +11,7 @@
 #include "util.h"
 #include "manager_league_audio.h"
 #include "custom_playlist.h"
+#include "mini_soccer_audio.h"
 
 enum {
   AAUDIO_OK = 0,
@@ -428,6 +429,8 @@ static int aaudio_fill_output_buffer(AAudioStream *stream,
   manager_league_audio_mix_pcm(buffer->nx.buffer, AAUDIO_AUDOUT_BUFFER_FRAMES,
       armTicksToNs(armGetSystemTick()) / 1000000u);
   custom_playlist_mix_pcm(buffer->nx.buffer, AAUDIO_AUDOUT_BUFFER_FRAMES,
+      armTicksToNs(armGetSystemTick()) / 1000000u);
+  mini_soccer_audio_mix_pcm(buffer->nx.buffer, AAUDIO_AUDOUT_BUFFER_FRAMES,
       armTicksToNs(armGetSystemTick()) / 1000000u);
   buffer->source_frames = source_frames;
   buffer->nx.data_size =

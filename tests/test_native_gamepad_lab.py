@@ -17,7 +17,7 @@ class NativeGamepadLabTests(unittest.TestCase):
         choice = re.search(r'if \(choice == 2\) \{(.*?)\n  \}',
                            self.hooks, re.S).group(1)
         gate = re.search(
-            r'static int main_menu_require_two_controller_slots\(int preserve_match_ui\) \{.*?\n\}',
+            r'static int main_menu_show_two_controller_support\(int preserve_match_ui\) \{.*?\n\}',
             self.hooks, re.S).group(0)
         self.assertIn('pes_controller_native_hid_connected_mask()', gate)
         self.assertIn('hidLaCreateControllerSupportArg', gate)
@@ -814,7 +814,7 @@ class NativeGamepadLabTests(unittest.TestCase):
 
     def test_midmatch_disconnect_reopens_native_grip_order_until_two_slots(self):
         gate = re.search(
-            r'static int main_menu_require_two_controller_slots\(int preserve_match_ui\) \{.*?\n\}',
+            r'static int main_menu_show_two_controller_support\(int preserve_match_ui\) \{.*?\n\}',
             self.hooks, re.S).group(0)
         recovery = re.search(
             r'static int native_two_player_recovery_tick\(void\) \{.*?\n\}',

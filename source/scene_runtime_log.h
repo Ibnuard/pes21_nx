@@ -47,11 +47,22 @@ static inline void scene_runtime_begin(void) {
   FILE *file=fopen("scene-runtime.log","wb");
   if (file) {
 #if PES_MINI_SOCCER_EXPERIMENT
-    fputs("FootballNX scene v131 Mini Soccer session\n",file);
+    fputs("FootballNX scene v145 Mini Soccer session\n",file);
+    fputs("mini v145: A opens Create Player or saved Player Hub\n",file);
+    fputs("mini v144: opt-in native Story model preview with temporary body dimensions\n",file);
+    fputs("mini v143: Story profile EXP bar; receipt animates from previous total\n",file);
+    fputs("mini v142: Story UI preview; native bench test; Competition autosave\n",file);
+    fputs("mini v136: Exhibition; nine-opponent Competition; native fixed-player Become Footballer\n",file);
+    fputs("mini v135: compose weather/fixture hooks; COM and native two-controller admission\n",file);
+    fputs("mini v134: sparse generated court calls; one PCM voice; live-only; field SFX volume retained\n",file);
+    fputs("mini v133: single Match entry; Number of Player popup; 1-2 local players before team selection\n",file);
     fputs("mini v131: continuous textured outer ground; urban horizon; forward goal-kick ball with full native run-up\n",file);
 #else
-    fputs("FootballNX scene v131 session\n",file);
+    fputs("FootballNX scene v145 session\n",file);
 #endif
+    fputs("review v145: longer high-level pressure and one native supporting presser\n",file);
+    fputs("review v141: off-ball marking independent of the presser; progressive difficulty and goal-side cover\n",file);
+    fputs("review v139: all-position COM pressure nomination; unmarked carrier admission; native selector gates and marking restored\n",file);
     fputs("review v131: held-LS directional skills; defensive COM admission and adapted FL26 distance policy\n",file);
     fputs("review v130: native directional skills; complete COM ownership; verified local input routing\n",file);
     fputs("review v126: full-roster preset restore; native settings return ABI; office admission; live drag frame input; mirrored pitch snow\n",file);

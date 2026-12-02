@@ -1,5 +1,12 @@
 # Game Plan sprite atlas
 
+The current Mini Soccer design proposal is
+[`MINI_SOCCER_CONCEPT_V4.md`](MINI_SOCCER_CONCEPT_V4.md), with the preview in
+[`mini-soccer-concept-v4.png`](mini-soccer-concept-v4.png). It reuses the existing
+Game Plan surrounding UI, shows two teams with seven starters each, and changes
+Mini Soccer's Preset action to Tactic. This is a visual proposal only;
+it does not enable a runtime editor or change the experimental player count.
+
 `icons-v1.png` is project-generated artwork made with the built-in ImageGen
 tool. The style reference was the existing project artwork
 `art/master-league/header-icons-v8.png`. No game texture was used as a source.

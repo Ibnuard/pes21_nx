@@ -5,6 +5,8 @@
 #include "cup_tournament.h"
 #include "competition_entry_draft.h"
 #include "league_tournament.h"
+#include "mini_soccer_competition.h"
+#include "mini_soccer_story.h"
 
 typedef enum {
   COMPETITION_FRONTEND_NONE = 0,
@@ -23,6 +25,9 @@ typedef enum {
   COMPETITION_FRONTEND_LEAGUE_HUB,
   COMPETITION_FRONTEND_MASTER_LEAGUE,
   COMPETITION_FRONTEND_MANAGER_DUMMY,
+  COMPETITION_FRONTEND_MINI_MODES,
+  COMPETITION_FRONTEND_MINI_COMPETITION,
+  COMPETITION_FRONTEND_MINI_STORY,
 } CompetitionFrontendState;
 
 enum {
@@ -35,11 +40,65 @@ enum {
   COMPETITION_ACTION_MANAGER_NAME = 6,
   COMPETITION_ACTION_MANAGER_PLAN = 7,
   COMPETITION_ACTION_MINI_SOCCER = 8,
+  COMPETITION_ACTION_MINI_SOCCER_TWO_PLAYER = 9,
+  COMPETITION_ACTION_MINI_FOOTBALLER = 10,
+  COMPETITION_ACTION_MINI_COMPETITION = 11,
+  COMPETITION_ACTION_MINI_STORY_NAME = 12,
+  COMPETITION_ACTION_MINI_STORY_MATCH = 13,
+  COMPETITION_ACTION_MINI_STORY_BENCH_TEST = 14,
+  COMPETITION_ACTION_MINI_STORY_MODEL = 15,
 };
 
+typedef enum {
+  MINI_STORY_CREATE, MINI_STORY_SHIRT, MINI_STORY_HUB, MINI_STORY_QUESTS,
+  MINI_STORY_RECAP, MINI_STORY_RECEIPT,
+} MiniStoryPage;
+
+typedef struct {
+  MiniStoryPage page;
+  MiniStoryPlayer player;
+  MiniStoryResult result;
+  uint32_t club, opponent, day, xp, overall, place, goals, minutes;
+  unsigned quest_goal, quest_count, season_goal, season_count;
+  MiniStoryAction quest_action, season_action;
+  uint8_t focus, info, ready, training_done, promoted, training_result, model_preview;
+} MiniStoryView;
+
+void competition_frontend_story_view(MiniStoryView *view);
+void competition_frontend_story_set_ready(int ready);
+void competition_frontend_story_set_bench_test(int ready);
+void competition_frontend_story_set_model_preview(int ready);
+void competition_frontend_story_notice(const char *message);
+int competition_frontend_story_bench_test_available(void);
+void competition_frontend_story_name_result(const char *text);
+int competition_frontend_story_fixture(MiniStoryFixture *fixture, MiniStoryPlayer *player,
+    uint8_t attributes[3]);
+void competition_frontend_story_handoff_result(int opened);
+int competition_frontend_story_active(void);
+int competition_frontend_story_result(uint32_t home, uint32_t away,
+    unsigned home_goals, unsigned away_goals, unsigned entry,
+    const uint16_t actions[MINI_STORY_ACTION_COUNT]);
+
 void competition_frontend_open_match_mode(void);
+void competition_frontend_open_mini_modes(uint32_t focus);
+void competition_frontend_reselect_mini_footballer(void);
 void competition_frontend_match_action_result(int opened);
 void competition_frontend_match_action_failed(const char *message);
+/* Human controller count, independent of the seven players in each squad. */
+int competition_frontend_mini_players_open(void);
+uint32_t competition_frontend_mini_player_count(void);
+int competition_frontend_mini_players_pending(void);
+int competition_frontend_mini_team_picker(void);
+int competition_frontend_mini_footballer_picker(void);
+uint32_t competition_frontend_mini_selected_team(void);
+uint32_t competition_frontend_mini_random_opponent(uint32_t team);
+const MiniSoccerCompetition *competition_frontend_mini_competition(void);
+int competition_frontend_mini_match_teams(uint32_t *home, uint32_t *away);
+int competition_frontend_mini_match_active(void);
+void competition_frontend_mini_handoff_result(int opened);
+void competition_frontend_mini_match_result(uint32_t home, uint32_t away,
+    uint32_t home_goals, uint32_t away_goals);
+void competition_frontend_mini_restore_after_match(void);
 void competition_frontend_open_modes(void);
 void competition_frontend_open_online_league(void);
 void competition_frontend_open_manager_dev(void);

@@ -1,0 +1,18 @@
+Use case: precise-object-edit / ui-mockup revision. Edit the attached FootballNX Mini Soccer Game Plan concept. Preserve its existing navy/white/cyan art direction, background, panel sizing, sprite design, controller footer, menu focus and lower-right pointer, and all unrelated content. Keep it as one polished 16:9 full-screen game UI.
+
+Critical user correction: this mode is SEVEN versus SEVEN, exactly ONE goalkeeper plus SIX outfield players per side. The earlier 6v6 label and six-player lineup are wrong for the desired design.
+
+Change the top-right mode label to exactly "MINI SOCCER 7V7".
+Change the pitch formation label at bottom-left to exactly "2-3-1".
+On the pitch show EXACTLY SEVEN separate portrait sprites, with this arrangement from top to bottom:
+- Top attacking row: one forward RAPHINHA, red CF chip, captain C.
+- Midfield row: three midfielders, PEDRI on the left, DE JONG in the middle, GAVI on the right, all green CMF chips.
+- Defensive row: two defenders, KOUNDE on the left, CUBARSI on the right, blue CB chips.
+- Bottom goalkeeper: one JOAN GARCIA, orange GK chip and green goalkeeper kit.
+The seven portraits must have clearly separated readable short nameplates, no overlaps. Slightly reduce pitch portraits/nameplates only if needed so three midfielders fit comfortably inside the existing pitch width. There must be no additional player dots or hidden extra portrait on the pitch.
+
+GAVI has moved from the bench into midfield. Replace only his previous bottom-left bench card with "BALDE", blue LB chip, a distinct athletic dark-skinned young male footballer portrait with short dark textured hair in a blue/burgundy kit. Other five bench cards remain unchanged: LAMINE YAMAL, FERRAN, FERMIN, ERIC GARCIA, TER STEGEN. Preserve the six visible bench cards and scroll rail; six visible reserve cards are a window into the roster, not a total roster limit. Keep the selected Raphinha detail strip unchanged.
+
+Update the miniature pitch sprite on the FORMATION menu tile to seven player markers total: one goalkeeper dot, two defenders, three midfielders, one forward. Keep all four action labels and existing visual style unchanged: SUBSTITUTE, FORMATION, TACTIC, POSITIONS. Keep focus on SUBSTITUTE and no player selection outline in this overview.
+
+No explanatory paragraphs, notes, extra interface labels or added stats. Preserve the original helper bar exactly: A SELECT, B SAVE & BACK, R CONDITION, ZL INFO. This is a targeted correction of the player count, formation, one bench card, and miniature formation icon only.

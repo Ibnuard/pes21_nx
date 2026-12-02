@@ -73,6 +73,16 @@ static void editor_snapshot(EditorPanel *v,uint32_t side,int setplay) {
       }
       return;
     }
+    if(v->page==PES_PREMATCH_GAMEPLAN_PAGE_TACTIC) {
+      v->focus=0u;
+      v->count=1u;
+      fd_copy(v->title,sizeof(v->title),"TACTIC");
+      fd_copy(v->rows[0].label,sizeof(v->rows[0].label),"PLAYING STYLE");
+      fd_copy(v->rows[0].value,sizeof(v->rows[0].value),
+          pes_controller_custom_prematch_gameplan_formation_value(side,0u));
+      v->rows[0].icon=5u;
+      return;
+    }
     if(v->page==PES_PREMATCH_GAMEPLAN_PAGE_PRESET) {
       v->step=pes_controller_custom_prematch_gameplan_preset_step(side);
       v->loading=pes_controller_custom_prematch_gameplan_preset_action(side)!=0;
@@ -238,7 +248,7 @@ static void editor_panel_emit(MasterLeagueRender *ui,const EditorPanel *v,
   const float left=x+.020f,right=x+w-.020f;
   fd_rect(ui,x,y,w,h,1,1,1,verts,quads);
   fd_art(ui,2,left,y+.012f,w-.040f,.106f,verts,quads);
-  editor_icon(ui,v->setplay ? 3u : v->page==PES_PREMATCH_GAMEPLAN_PAGE_PRESET ? 9u : v->page==PES_PREMATCH_GAMEPLAN_PAGE_FORMATION ? 11u : 0u,
+  editor_icon(ui,v->setplay ? 3u : v->page==PES_PREMATCH_GAMEPLAN_PAGE_PRESET ? 9u : (v->page==PES_PREMATCH_GAMEPLAN_PAGE_FORMATION || v->page==PES_PREMATCH_GAMEPLAN_PAGE_TACTIC) ? 11u : 0u,
       left+.010f,y+.024f,.080f,verts,quads);
   ml_ui_text(ui,v->title,left+.064f,y+.026f,w-.122f,.031f,1,-1,0,1,verts,quads);
   fd_text(ui,v->subtitle,left+.064f,y+.077f,w-.122f,.0195f,-1,verts,quads);

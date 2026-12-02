@@ -1,6 +1,7 @@
 #ifndef PES21_GAMEPLAN_NATIVE_SETTINGS_H
 #define PES21_GAMEPLAN_NATIVE_SETTINGS_H
 
+#include <math.h>
 #include <stdint.h>
 
 /* PES21's native FreeKickKind/SetPieceTaker enum includes a second FK taker
@@ -16,6 +17,20 @@ static inline uint32_t fnx_gameplan_role_member(const uint8_t settings[52],
   const uint32_t offset = row == 0u ? 49u : row <= 5u
       ? 40u + fnx_gameplan_taker_kind(row) : 40u + row;
   return settings[offset];
+}
+
+/* Match's normal set-play selection uses these native restart kinds and
+ * free-kick distance thresholds. Farther restarts use position-based selection. */
+static inline uint32_t fnx_gameplan_restart_taker_kind(uint32_t restart,
+    uint32_t phase, int direction, float x, float z, float half_length) {
+  if (restart == 6u) return phase == 9u ? 0xffu : 5u;
+  if ((direction != -1 && direction != 1) || !isfinite(z)) return 0xffu;
+  if (restart == 4u) return z * (float)direction > 0.0f ? 4u : 3u;
+  if (restart != 5u || !(half_length > 0.0f) || !isfinite(half_length))
+    return 0xffu;
+  const float dx = x - half_length * (float)direction;
+  const float distance = sqrtf(dx * dx + z * z);
+  return distance < 32.0f ? 1u : distance < 60.0f ? 0u : 0xffu;
 }
 
 /* Only the registered orders [0..registered-1] address the eighteen squad

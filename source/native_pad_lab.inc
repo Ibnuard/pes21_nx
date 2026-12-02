@@ -1205,6 +1205,10 @@ void pes_match_cursor_info_ready(void *cursor_info) {
   const uint32_t owners = two_player
       ? native_lab_bind_away_cursor(cursor_info, &slots)
       : native_lab_bind_single_player_cursors(cursor_info, &slots);
+#if PES_MINI_SOCCER_EXPERIMENT && !defined(NATIVE_PAD_LAB_HOST_TEST)
+  if (!two_player) mini_story_lab_cursor_ready(cursor_info);
+  mini_soccer_footballer_cursor_info_ready(cursor_info);
+#endif
   __atomic_store_n(&native_lab_debug_cursor_slots, slots,
                    __ATOMIC_RELEASE);
   __atomic_store_n(&native_lab_debug_owner_mask, owners,

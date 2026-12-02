@@ -23,11 +23,15 @@ static uint32_t mini_soccer_flow_seen;
 static int mini_soccer_mapping_failed;
 static void *mini_soccer_minimum_environment;
 static uint8_t mini_soccer_original_minimum;
+static void (*mini_soccer_tmpdb_environment_original)(void *, const void *);
 static uint32_t (*mini_soccer_common_member)(const void *, uint32_t);
 static uint32_t (*mini_soccer_native_order)(const void *, uint32_t);
 static void (*mini_soccer_order_member)(void *, uint32_t, uint32_t);
 static void *(*mini_soccer_native_registry)(void);
 static uint32_t (*mini_soccer_cursor_is_coach)(const void *, uint32_t);
+/* Optional experimental owner notified after the real formation/admission
+ * permutation is finalized. Ordinary Mini and host adapters leave this NULL. */
+static void (*mini_soccer_plan_ready_notify)(uint32_t);
 
 /* Called at the existing game-thread kickoff boundary, before native setup.
  * Does not dereference pointers retained from the previous match. */
@@ -127,6 +131,7 @@ static void mini_soccer_plan_to_team_pre(void *orders, void *team_ai,
     /* Native initial setup writes MatchInfo before importing the match plan.
      * Filter that already-populated side now, before any kickoff can run. */
     mini_soccer_apply_team_admission(side);
+    if (mini_soccer_plan_ready_notify) mini_soccer_plan_ready_notify(side);
   }
 }
 
@@ -141,14 +146,16 @@ static int mini_soccer_team_plan_slot(const void *parameters, uint32_t order) {
   return -1;
 }
 
-/* All three formation states and tactics plans receive the same experimental
- * shape. Slot zero stays the club's actual keeper through the native identity
- * map; the five outfield slots form 2-2-1. Disabled slots have no admission. */
-static uint32_t mini_soccer_shape_role(unsigned slot) {
-  if (slot == 0u) return 0u;
-  if (slot <= 4u) return 1u;
-  if (slot <= 8u) return 5u;
-  return 12u;
+/* Resolve the edited formation through the same identity map as admission.
+ * The three animation states share a shape; attack/defence plans stay distinct. */
+static int mini_soccer_team_plan_position(const void *parameters, uint32_t order,
+    uint32_t tactics, uint32_t *role, float position[3]) {
+  const int slot = mini_soccer_team_plan_slot(parameters, order);
+  if (slot < 0) return 0;
+  for (unsigned side = 0; side < 2u; ++side)
+    if (mini_soccer_native_teams[side].parameters == parameters)
+      return mini_soccer_plan_get(side, tactics, (uint32_t)slot, role, position);
+  return 0;
 }
 
 static void mini_soccer_team_set_tmp_role(void *parameters, int32_t order,
@@ -159,9 +166,7 @@ static void mini_soccer_team_set_tmp_role(void *parameters, int32_t order,
     memcpy(&tactics, parameters, sizeof(tactics));
   if (formation < 0 || formation > 2 || order < 0 || order > 10 || role > 12u || tactics > 2u)
     return;
-  const int slot = mini_soccer_team_plan_slot(parameters, (uint32_t)order);
-  if (slot >= 0)
-    role = mini_soccer_shape_role((unsigned)slot);
+  mini_soccer_team_plan_position(parameters, (uint32_t)order, tactics, &role, NULL);
   /* Native enum callers are nonnegative; reject malformed negative inputs. */
   uint8_t *target = (uint8_t *)parameters + 0x8c8u + tactics * 0x84u +
       (ptrdiff_t)order * 12 + (uint32_t)formation * 4u;
@@ -176,14 +181,9 @@ static void mini_soccer_team_set_tmp_position(void *parameters, int32_t order,
     memcpy(&tactics, parameters, sizeof(tactics));
   if (formation < 0 || formation > 2 || order < 0 || order > 10 || tactics > 2u)
     return;
-  const int slot = mini_soccer_team_plan_slot(parameters, (uint32_t)order);
   float shape[3];
-  if (slot >= 0) {
-    shape[0] = mini_soccer_formation_length(slot == 0 ? -31.0f : slot <= 4 ? -17.0f : slot <= 8 ? -2.0f : 16.0f);
-    shape[1] = 0.0f;
-    shape[2] = mini_soccer_formation_width(slot == 0 || slot >= 9 ? 0.0f : (slot == 1 || slot == 2 || slot == 5 || slot == 6 ? -10.0f : 10.0f));
+  if (mini_soccer_team_plan_position(parameters, (uint32_t)order, tactics, NULL, shape))
     position = shape;
-  }
   uint8_t *target = (uint8_t *)parameters + 0xa54u + tactics * 0x18cu +
       (ptrdiff_t)order * 36 + (uint32_t)formation * 12u;
   if ((const void *)target != (const void *)position)
@@ -220,7 +220,7 @@ static uint32_t mini_soccer_active_member(const MiniSoccerNativeTeam *team,
     if (team->member_id[order] == member && mini_soccer_member_available(team, order))
       return member;
   if (allow_fallback)
-    for (int slot = 10; slot >= 0; slot -= 2)
+    for (int slot = 10; slot >= 0; --slot)
       for (unsigned order = 0; order < 11u; ++order)
         if (team->plan_slot[order] == (unsigned)slot && mini_soccer_member_available(team, order))
           return team->member_id[order];
@@ -342,6 +342,19 @@ static void mini_soccer_match_env_from_common(void *environment,
   }
 }
 
+/* The native fixture initializer enables offside for both sides at +0x6e/f.
+ * Judge::GetOffsidePlayerNo checks these flags before inspecting either team's
+ * candidates. Keep the native initializer intact, then disable only these two
+ * rules in Mini Soccer; fouls, cards and all other environment data survive. */
+static void mini_soccer_match_env_from_tmpdb(void *environment, const void *match) {
+  if (mini_soccer_tmpdb_environment_original)
+    mini_soccer_tmpdb_environment_original(environment, match);
+  if (environment && mini_soccer_active()) {
+    uint8_t *env = (uint8_t *)environment;
+    env[0x6e] = env[0x6f] = 0u;
+  }
+}
+
 /* Installation runs before so_finalize. Guard the RW backing bytes, not the
  * not-yet-finalized RX alias. Check every dependency before installing any
  * hook, so an unknown runtime leaves the experimental menu unavailable. */
@@ -374,9 +387,13 @@ static void mini_soccer_players_install(so_module *module) {
     {"_ZN5match4Flow14ExecEntryCheckEPKN5cobra4game7ContextE", 3660u, 0x645c0515u},
     {"_ZN9game_mode30SetMatchPlanToTeamParameterNowEPPKN5match8registry9OrderInfoEPNS1_10TeamAIInfoEPKNS1_9FieldInfoEPNS1_25ConceptArrangeReleaseInfoEPKN9matchPlan4DataEPKNS_12CheckControlE8HomeAwaybbjb", 5004u, 0x7618d501u},
     {"_ZN5match5input13TeamParameter24ReflectTmpToOrdinaryDataEv", 472u, 0xe0c9e069u},
-    {"_ZNK5match5input13TeamParameter19GetAutoMemberChangeEv", 8u, 0x2c7ccc66u}
+    {"_ZNK5match5input13TeamParameter19GetAutoMemberChangeEv", 8u, 0x2c7ccc66u},
+    {"_ZN9game_mode31SetTmpdbMatchToRegistryMatchEnvEPN5match8registry8MatchEnvERKN5tmpdb5MatchE", 336u, 0xd544e918u},
+    {"_ZN5match2ai5Judge18GetOffsidePlayerNoEv", 964u, 0x8f533a9eu},
+    {"_ZN5match2ai5Judge12JudgeOffsideEv", 140u, 0xedf13c7eu}
   };
   uintptr_t entries[11] = {0}, helpers[5] = {0};
+  uintptr_t tmpdb_environment = 0;
   if (!module || !module->load_base || !module->load_virtbase)
     goto unavailable;
   for (unsigned i = 0; i < sizeof(guards) / sizeof(guards[0]); ++i) {
@@ -397,6 +414,25 @@ static void mini_soccer_players_install(so_module *module) {
       entries[i] = backing;
     else if (i < 16u)
       helpers[i - 11u] = rx;
+    else if (i == 22u)
+      tmpdb_environment = rx;
+  }
+  /* Weather installs first and owns this same fixture PLT. Compose its exact
+   * wrapper after validating the untouched native bodies above. Calling the
+   * native body directly here would discard weather; rejecting our own detour
+   * would disable admission for both COM and P2. Unknown detours still fail. */
+  const size_t env_plt = 0x387b510u;
+  if (env_plt > module->load_size || 16u > module->load_size - env_plt)
+    goto unavailable;
+  const uint8_t *plt = (const uint8_t *)module->load_base + env_plt;
+  uint32_t plt_hash = 2166136261u;
+  for (unsigned i = 0; i < 16u; ++i) plt_hash = (plt_hash ^ plt[i]) * 16777619u;
+  if (!tmpdb_environment) goto unavailable;
+  if (plt_hash != 0xc98bd160u) {
+    if (!weather_environment_hook_owned(plt, tmpdb_environment)) goto unavailable;
+    mini_soccer_tmpdb_environment_original = weather_apply_native;
+  } else {
+    mini_soccer_tmpdb_environment_original = (void (*)(void *, const void *))tmpdb_environment;
   }
   mini_soccer_common_member = (uint32_t (*)(const void *, uint32_t))helpers[0];
   mini_soccer_native_order = (uint32_t (*)(const void *, uint32_t))helpers[1];
@@ -414,9 +450,11 @@ static void mini_soccer_players_install(so_module *module) {
   hook_arm64(entries[8], (uintptr_t)&mini_soccer_team_set_overlap);
   hook_arm64(entries[9], (uintptr_t)&mini_soccer_team_set_auto_member);
   hook_arm64(entries[10], (uintptr_t)&mini_soccer_auto_member_mode);
+  hook_arm64((uintptr_t)module->load_base + env_plt,
+      (uintptr_t)&mini_soccer_match_env_from_tmpdb);
   mini_soccer_set_capability(MINI_SOCCER_CAP_PLAYERS, 1);
   scene_runtime_note("mini soccer",
-      "v127 admission guards passed; six mapped actors; 2-2-1; minimum four");
+      "v135 admission guards passed; native weather composed; seven actors; minimum four; no offside");
   return;
 unavailable:
   scene_runtime_note("mini soccer",

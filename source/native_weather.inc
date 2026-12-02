@@ -54,6 +54,18 @@ static void weather_ball_surface(void *ball) {
   }
 }
 #ifndef PESNX_WEATHER_HOST_TEST
+/* A later feature may compose this exact, fully bound wrapper. Never accept
+ * an arbitrary detour merely because it occupies our shared fixture PLT. */
+static int weather_environment_hook_owned(const void *slot, uintptr_t original) {
+  uint32_t words[2];
+  uint64_t target;
+  memcpy(words, slot, sizeof(words));
+  memcpy(&target, (const uint8_t *)slot + 8u, sizeof(target));
+  return words[0] == 0x58000051u && words[1] == 0xd61f0220u &&
+      target == (uintptr_t)&weather_apply_native &&
+      (uintptr_t)weather_env_copy_original == original;
+}
+
 static void install_native_weather(so_module *module) {
   const uintptr_t env_plt = (uintptr_t)module->load_base + 0x387b510;
   const uintptr_t ball_plt = (uintptr_t)module->load_base + 0x38e8680;

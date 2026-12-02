@@ -28,3 +28,9 @@ icons are reused unchanged. The wordmark uses source alpha with navy ink.
 
 The rejected realistic-stadium draft is not packaged. Regenerate synthetic
 screens with `python tools/preview_frontdoor.py`; see `docs/FRONTDOOR_UI.md`.
+
+The `mini-players-one-v133.png` and `mini-players-two-v133.png` previews are
+720p renders of the production Mini Soccer Number of Player popup. They reuse
+these assets and the existing controller/icon sprites; they are not generated
+mockups or Switch captures. See `docs/MINI_SOCCER_PLAYER_COUNT_V133.md` for the
+controls, routing and reproducible preview command.

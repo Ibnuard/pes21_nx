@@ -1,4 +1,4 @@
-"""Run the production renderer on the additional 6v6 menu and rules states."""
+"""Run the production renderer on the additional 7v7 menu and rules states."""
 import importlib
 import json
 from pathlib import Path
@@ -10,7 +10,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_three_match_cards_six_player_hub_and_rules_fit_native_buffers(tmp_path, monkeypatch):
+def test_three_match_cards_seven_player_hub_and_rules_fit_native_buffers(tmp_path, monkeypatch):
     cc = shutil.which("gcc") or shutil.which("clang")
     if not cc:
         pytest.skip("Host C compiler required")
@@ -26,17 +26,17 @@ int main(void) {
   base(FD_MATCH);view.row_count=3;
   fd_copy(view.rows[0].label,sizeof(view.rows[0].label),"EXHIBITION");
   fd_copy(view.rows[1].label,sizeof(view.rows[1].label),"2 PLAYER");
-  fd_copy(view.rows[2].label,sizeof(view.rows[2].label),"MINI SOCCER 6V6");
+  fd_copy(view.rows[2].label,sizeof(view.rows[2].label),"MINI SOCCER");
   for(uint32_t i=0;i<3;i++) {
     view.focus=i;char name[16];snprintf(name,sizeof(name),"menu-%u",i);capture(name);
   }
-  hub();view.mini_soccer=1;view.sides[0].lineup_count=view.sides[1].lineup_count=6;
+  hub();view.mini_soccer=1;view.sides[0].lineup_count=view.sides[1].lineup_count=7;
   capture("hub");view.page=FD_PAUSE;capture("pause");
   base(FD_INFO);view.row_count=5;view.mini_soccer=1;
-  fd_copy(view.title,sizeof(view.title),"MINI SOCCER 6V6");
+  fd_copy(view.title,sizeof(view.title),"MINI SOCCER");
   static const char *const rules[]={"EXPERIMENTAL - OFFLINE VS COM",
-      "1 KEEPER + 5 PLAYERS PER TEAM","55.75 X 48.17 M - MINI ARENA",
-      "FIXED LINEUP FOR THIS PROTOTYPE","FIXED CORNER SHAPE - NATIVE MATCH RULES"};
+      "1 KEEPER + 6 PLAYERS PER TEAM","55.75 X 48.17 M - MINI ARENA",
+      "GAME PLAN - SUBSTITUTE / FORMATION / TACTIC","FIXED CORNER SHAPE - NATIVE MATCH RULES"};
   for(uint32_t i=0;i<5;i++)fd_copy(view.rows[i].label,sizeof(view.rows[i].label),rules[i]);
   capture("rules");
   return 0;
@@ -57,8 +57,8 @@ int main(void) {
         draws = json.loads(frame.read_text())
         assert len(draws) < 384
         assert sum(len(draw["vertices"]) // 24 for draw in draws) < 4096
-    # Each row is visible below the title and above the footer, including the
-    # third card. A two-row layout would push this card into/under the footer.
+    # All three entries remain between title/footer. Local Mini player count
+    # lives in the separate popup covered by test_frontdoor_visuals.py.
     draws = json.loads((tmp_path / "menu-2.json").read_text())
     for draw in draws:
         verts = draw["vertices"]

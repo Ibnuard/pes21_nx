@@ -43,7 +43,7 @@ class FrontdoorVisualTests(unittest.TestCase):
 
     def test_full_flow_fits_native_budgets_and_screen(self):
         # The C driver also checks a vertex-buffer canary and immutable input.
-        self.assertEqual(len(self.frames), 64)
+        self.assertEqual(len(self.frames), 83)
         for name, draws in self.frames.items():
             with self.subTest(frame=name):
                 self.assertLess(len(draws), 384)
@@ -52,6 +52,21 @@ class FrontdoorVisualTests(unittest.TestCase):
                     for value in box(d):
                         self.assertGreaterEqual(value, -.001)
                         self.assertLessEqual(value, 1.001)
+
+    def test_story_experience_bar_fills_to_the_starter_threshold(self):
+        for frame, expected in (
+            ('07g-story-zero-exp', 0.0), ('07b-story-hub', 125.0 / 300.0),
+            ('07d-story-result', 180.0 / 300.0), ('07f-story-promotion', 1.0),
+        ):
+            with self.subTest(frame=frame):
+                tracks = [box(d) for d in self.frames[frame] if d['kind'] == 0
+                          and abs(box(d)[0] - .065) < .001
+                          and abs(box(d)[1] - .781) < .001
+                          and abs(box(d)[3] - box(d)[1] - .014) < .001]
+                self.assertEqual(len(tracks), 2 if expected else 1)
+                self.assertAlmostEqual(tracks[0][2] - tracks[0][0], .247, places=4)
+                if expected:
+                    self.assertAlmostEqual(tracks[1][2] - tracks[1][0], .247 * expected, places=4)
 
     def test_flat_art_is_shared_but_not_master_league_fabric(self):
         for name, draws in self.frames.items():
@@ -117,7 +132,8 @@ class FrontdoorVisualTests(unittest.TestCase):
             if name in ('01-title', '32-loading', '33-prematch-loading'):
                 continue
             with self.subTest(frame=name):
-                helpers = [d for d in draws if d['kind'] == 2 and 20 <= d['texture'] <= 37]
+                helpers = [d for d in draws if d['kind'] == 2 and 20 <= d['texture'] <= 37
+                           and not (name.startswith(('06b-', '06c-', '06d-', '06e-', '06f-')) and box(d)[1] < .9)]
                 single = name in ('31-credits', '31a-playlist-info', '37-half-time-overview', '39-full-time-overview',
                                   '44-results-missing-stats', '45-results-1080p')
                 self.assertGreaterEqual(len(helpers), 1 if single else 2)
@@ -130,6 +146,31 @@ class FrontdoorVisualTests(unittest.TestCase):
                 self.assertEqual(len(labels), len(helpers))
                 for left, right in zip(labels, labels[1:]):
                     self.assertLess(left[2], right[0] - .025)
+
+    def test_mini_player_popup_has_one_continue_and_two_bounded_arrow_states(self):
+        for name in ['06b-mini-players-one', '06c-mini-players-two', '06d-mini-players-1080p',
+                     '06e-mini-players-unavailable', '06f-mini-players-handoff']:
+            draws = self.frames[name]
+            with self.subTest(frame=name):
+                confirm = [d for d in draws if d['kind'] == 2 and d['texture'] == 20]
+                self.assertEqual(len(confirm), 1)
+                b = box(confirm[0])
+                self.assertGreater(b[0], .32)
+                self.assertLess(b[2], .68)
+                self.assertGreater(b[1], .646)
+                self.assertLess(b[3], .723)
+                arrows = [d for d in draws if d['kind'] == 2 and d['texture'] == 51]
+                self.assertEqual(len(arrows), 2)
+                alpha = [d['color'][3] for d in arrows]
+                self.assertEqual(alpha, [.24, 1] if 'one' in name else
+                                 [.24, .24] if 'handoff' in name else [1, .24])
+                self.assertAlmostEqual(box(arrows[0])[1], box(arrows[1])[1], places=5)
+                # The overlay actually covers the page before the popup/CTA;
+                # the background Match selection never receives a second A.
+                scrim = next(i for i,d in enumerate(draws)
+                             if d['kind'] == 0 and d['color'][3] == .64)
+                self.assertLess(scrim, draws.index(confirm[0]))
+                self.assertEqual(sum(d['kind'] == 2 and d['texture'] == 21 for d in draws), 1)
 
     def test_results_share_pause_stats_and_center_all_action_counts(self):
         pause = self.frames['34-pause']

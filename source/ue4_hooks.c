@@ -12,6 +12,17 @@
 #include "custom_playlist.h"
 #include "competition_frontend.h"
 #include "mini_soccer.h"
+#if PES_MINI_SOCCER_EXPERIMENT
+static int mini_story_lab_active(void);
+static void mini_story_lab_begin(void);
+static void mini_story_lab_end(void);
+static void mini_story_lab_cursor_ready(void *info);
+static void mini_story_lab_stats_snapshot(const void *stats);
+static void mini_story_lab_log_result(void);
+static void mini_story_lab_apply_camera(void);
+static void mini_story_model_open(uint32_t buttons);
+static int mini_story_model_frame(uint32_t buttons);
+#endif
 #include "scoreboard_aggregate_policy.h"
 #include "prematch_kit_navigation.h"
 #include "master_league_frontend.h"
@@ -406,6 +417,9 @@ static uint32_t (*matchplan_common_get_player_num)(const void *common);
 static void (*matchplan_common_set_member_id)(void *common,
                                                uint32_t order, uint32_t member);
 static void (*matchplan_common_set_match_order)(void *common);
+static void (*matchplan_additional_set_current_kicker)(void *additional,
+                                                       uint32_t slot,
+                                                       uint8_t member);
 static uint32_t (*exhibition_common_get_crypt_key)(void);
 static void *(*match_squad_data_copy_assign)(void *destination,
                                              const void *source);
@@ -1282,6 +1296,9 @@ static void *pause_record_get_stats(void *record) {
         __atomic_store_n(&pause_player_goals_seen, now, __ATOMIC_RELEASE);
       }
     }
+#if PES_MINI_SOCCER_EXPERIMENT
+    mini_story_lab_stats_snapshot(stats);
+#endif
     __atomic_store_n(&pause_stats_seen, now, __ATOMIC_RELEASE);
 #ifdef DEBUG_LOG
     if(trace)debugPrintf("ml-v5-diag: stats snapshot complete phase=%u score=%u-%u\n",phase,pause_scores[0],pause_scores[1]);
@@ -1676,6 +1693,7 @@ static _Alignas(4) uint32_t pause_camera_revision;
 static void pause_settings_prepare_match_camera(void);
 static void (*pause_settings_volume)(uint32_t kind, float volume);
 static int mini_soccer_presentation_sync(uint32_t chant_enabled);
+static void mini_soccer_audio_scene_tick(uint64_t now_ms);
 static uint32_t (*pause_radar_update_original)(void *radar);
 static void *pause_radar_initialized_object;
 static void (*match_pause_camera_update_registry)(void *window,
@@ -2360,6 +2378,17 @@ static void main_menu_apply_focus(uint32_t index);
 static void main_menu_activate_match_mode(uint32_t mode);
 static void main_menu_activate_cup_fixture(void);
 static void main_menu_activate_league_fixture(void);
+#if PES_MINI_SOCCER_EXPERIMENT
+static void main_menu_activate_mini_fixture(int footballer);
+static void main_menu_activate_story_bench_test(void);
+static int mini_soccer_footballer_active(void);
+static int mini_soccer_footballer_available(void);
+static int mini_soccer_footballer_begin(uint32_t seed);
+static void mini_soccer_footballer_end(void);
+static void mini_soccer_footballer_prepare_match(uint32_t seed);
+static void mini_soccer_footballer_cursor_info_ready(void *cursor);
+static void mini_soccer_footballer_camera_settings(void *camera);
+#endif
 static void player_commentary_roster_invalidate(void);
 static void main_menu_2p_team_selector_open(void);
 static void main_menu_2p_team_selector_close(void);
@@ -3270,7 +3299,11 @@ void pes_controller_2p_prematch_hub_pad_event(uint32_t pad,
     __atomic_store_n(&main_menu_2p_prematch_hub_input_pending, focus + 1,
                      __ATOMIC_RELEASE);
   } else if (pressed & (1u << 0)) {
-    if (competition_frontend_cup_match_active() ||
+    if (competition_frontend_mini_match_active() ||
+#if PES_MINI_SOCCER_EXPERIMENT
+        mini_soccer_footballer_active() || mini_story_lab_active() ||
+#endif
+        competition_frontend_cup_match_active() ||
         competition_frontend_league_match_active()) {
       /* HID polling must not destroy native windows or DirectSet their flow.
        * The existing game-thread consumer performs the return exactly once. */
@@ -3400,11 +3433,22 @@ static void exhibition_apply_match_settings(void *match) {
 
   const uint32_t time_zone = __atomic_load_n(
       &exhibition_settings_time_zone, __ATOMIC_ACQUIRE);
-  const uint32_t match_time = __atomic_load_n(
+  uint32_t match_time = __atomic_load_n(
       &exhibition_settings_match_time, __ATOMIC_ACQUIRE);
-  const uint32_t extra_time = __atomic_load_n(
+#if PES_MINI_SOCCER_EXPERIMENT
+  if (mini_story_lab_active()) match_time = 7u;
+#endif
+  const uint32_t extra_time =
+#if PES_MINI_SOCCER_EXPERIMENT
+      !competition_frontend_mini_match_active() &&
+#endif
+      __atomic_load_n(
       &exhibition_settings_extra_time, __ATOMIC_ACQUIRE);
-  const uint32_t penalties = __atomic_load_n(
+  const uint32_t penalties =
+#if PES_MINI_SOCCER_EXPERIMENT
+      !competition_frontend_mini_match_active() &&
+#endif
+      __atomic_load_n(
       &exhibition_settings_penalties, __ATOMIC_ACQUIRE);
   if (exhibition_match_set_time_zone)
     exhibition_match_set_time_zone(match, time_zone);
@@ -4059,6 +4103,9 @@ static void exhibition_adjust_match_setting(int direction) {
   } else if (focus == 2) {
     value = !__atomic_load_n(&exhibition_settings_extra_time,
                              __ATOMIC_ACQUIRE);
+#if PES_MINI_SOCCER_EXPERIMENT
+    if (competition_frontend_mini_match_active()) value = 0u;
+#endif
     if (exhibition_match_set_ex)
       exhibition_match_set_ex(match, value);
     __atomic_store_n(&exhibition_settings_extra_time, value,
@@ -4066,6 +4113,9 @@ static void exhibition_adjust_match_setting(int direction) {
   } else if (focus == 3) {
     value = !__atomic_load_n(&exhibition_settings_penalties,
                              __ATOMIC_ACQUIRE);
+#if PES_MINI_SOCCER_EXPERIMENT
+    if (competition_frontend_mini_match_active()) value = 0u;
+#endif
     if (exhibition_match_set_pk)
       exhibition_match_set_pk(match, value);
     __atomic_store_n(&exhibition_settings_penalties, value,
@@ -4929,6 +4979,16 @@ static const ExhibitionMasterRoster *exhibition_find_roster(
       return &exhibition_master_rosters[i];
   }
   return NULL;
+}
+
+void pes_mini_story_used_shirts(uint32_t team, uint8_t used[100]) {
+  memset(used, 0, 100u);
+  const ExhibitionMasterRoster *roster = exhibition_find_roster(team);
+  if (!roster || !roster->shirt_numbers) return;
+  for (uint32_t i = 0; i < roster->player_count; ++i) {
+    const unsigned number = roster->shirt_numbers[i];
+    if (number < 100u) used[number] = 1u;
+  }
 }
 
 static uint32_t match_hud_resolve_shirt_number_impl(uint32_t team_id,
@@ -7442,8 +7502,16 @@ static const char *prematch_gameplan_role_label(uint32_t role) {
 #include "gameplan_shapes.h"
 #include "gameplan_gesture.h"
 typedef FnxGameplanShape PrematchFormationPreset;
+#if PES_MINI_SOCCER_EXPERIMENT
+#include "mini_soccer_gameplan.h"
+#define prematch_formation_presets (mini_soccer_active() ? mini_soccer_shapes : fnx_gameplan_shapes)
+#define PREMATCH_FORMATION_PRESET_COUNT (mini_soccer_active() ? MINI_SOCCER_SHAPE_COUNT : FNX_GAMEPLAN_SHAPE_COUNT)
+#define PREMATCH_ACTIVE_PLAYER_COUNT (mini_soccer_active() ? MINI_SOCCER_PLAYERS_PER_SIDE : 11u)
+#else
 #define prematch_formation_presets fnx_gameplan_shapes
 #define PREMATCH_FORMATION_PRESET_COUNT FNX_GAMEPLAN_SHAPE_COUNT
+#define PREMATCH_ACTIVE_PLAYER_COUNT 11u
+#endif
 #define PREMATCH_ROLE_OPTION_COUNT 13u
 
 static void prematch_gameplan_reset_side(PrematchGameplanSide *state) {
@@ -7966,7 +8034,13 @@ static void prematch_gameplan_sort_players(PrematchGameplanSide *state) {
       const PrematchGameplanPlayer *previous = &state->players[target - 1];
       const int value_first = value.starting != previous->starting
                                   ? value.starting > previous->starting
-                                  : value.order_no < previous->order_no;
+                                  :
+#if PES_MINI_SOCCER_EXPERIMENT
+                                    mini_soccer_active() && !value.starting
+                                      ? mini_soccer_bench_rank(value.order_no) < mini_soccer_bench_rank(previous->order_no)
+                                      :
+#endif
+                                        value.order_no < previous->order_no;
       if (!value_first)
         break;
       state->players[target] = *previous;
@@ -8076,16 +8150,16 @@ static void prematch_gameplan_build_formation_label(
 static void prematch_gameplan_detect_preset(PrematchGameplanSide *state) {
   state->formation_preset = PREMATCH_FORMATION_PRESET_COUNT;
   if (state->custom_shape[state->tactics & 1u]) return;
-  if (state->field_count != 11)
+  if (state->field_count != PREMATCH_ACTIVE_PLAYER_COUNT)
     return;
   for (uint32_t preset = 0; preset < PREMATCH_FORMATION_PRESET_COUNT;
        preset++) {
     const PrematchFormationPreset *shape = &prematch_formation_presets[preset];
     uint32_t used = 0;
-    for (uint32_t slot = 0; slot < 11; slot++) {
+    for (uint32_t slot = 0; slot < state->field_count; slot++) {
       const uint8_t x = (uint8_t)((shape->x[slot] * 255u + 52u) / 105u);
       const uint8_t y = (uint8_t)(255u - (shape->y[slot] * 255u + 24u) / 48u);
-      for (uint32_t index = 0; index < 11; index++) {
+      for (uint32_t index = 0; index < state->field_count; index++) {
         const PrematchGameplanPlayer *player =
             prematch_gameplan_nth_player_const(state, 1, index);
         if (!(used & (1u << index)) && player &&
@@ -8096,7 +8170,7 @@ static void prematch_gameplan_detect_preset(PrematchGameplanSide *state) {
         }
       }
     }
-    if (used == 0x7ffu) {
+    if (used == (1u << state->field_count) - 1u) {
       state->formation_preset = preset;
       snprintf(state->formation_label, sizeof(state->formation_label),
                "%s", shape->label);
@@ -8180,6 +8254,30 @@ static void live_gameplan_project_reservations(PrematchGameplanSide *state) {
   }
 }
 
+#if PES_MINI_SOCCER_EXPERIMENT
+static void mini_soccer_capture_squad_plan(uint32_t side, void *squad) {
+  if (!mini_soccer_active() || side > 1u || !squad || !match_squad_data_get_formation ||
+      !match_formation_get_position || !match_formation_get_role) return;
+  if (!live_gameplan_window && !live_gameplan_open_requested &&
+      match_squad_data_get_settings && match_squad_data_set_settings) {
+    TmpdbMatchPlanSettingsValue settings = match_squad_data_get_settings(squad);
+    if (mini_soccer_normalize_duties(settings.bytes))
+      match_squad_data_set_settings(squad, &settings);
+  }
+  mini_soccer_plan_select(side, match_squad_data_get_tactics ?
+      match_squad_data_get_tactics(squad) & 1u : 0u);
+  for (uint32_t tactic = 0; tactic < 2u; ++tactic) {
+    TmpdbFormationValue f = match_squad_data_get_formation(squad, tactic);
+    for (uint32_t i = 0; i < MINI_SOCCER_PLAYERS_PER_SIDE; ++i) {
+      const uint32_t slot = mini_soccer_plan_slots[i];
+      const uint8_t *p = match_formation_get_position(&f, slot, 0u);
+      if (p) mini_soccer_plan_set(side, tactic, slot,
+          match_formation_get_role(&f, slot, 0u), p[0], p[1]);
+    }
+  }
+}
+#endif
+
 static void prematch_gameplan_refresh_side(uint32_t side) {
   if (side > 1)
     return;
@@ -8193,14 +8291,29 @@ static void prematch_gameplan_refresh_side(uint32_t side) {
       !exhibition_squad_data_get_player_by_index)
     return;
 
+#if PES_MINI_SOCCER_EXPERIMENT
+  mini_soccer_capture_squad_plan(side, squad_data);
+#endif
+
   state->tactics = match_squad_data_get_tactics
                        ? match_squad_data_get_tactics(squad_data) & 1u
                        : 0;
   TmpdbFormationValue formation = {0};
   const int have_formation = match_squad_data_get_formation != NULL;
   if (have_formation && !state->default_formation_valid) {
-    for (uint32_t tactic = 0; tactic < 2; tactic++)
+    for (uint32_t tactic = 0; tactic < 2; tactic++) {
       state->default_formation[tactic] = match_squad_data_get_formation(squad_data, tactic);
+#if PES_MINI_SOCCER_EXPERIMENT
+      if (mini_soccer_active() && match_formation_set_position && match_formation_set_role) {
+        const FnxGameplanShape *shape = &mini_soccer_shapes[0];
+        for (uint32_t i = 0; i < MINI_SOCCER_PLAYERS_PER_SIDE; ++i) {
+          const uint8_t position[2] = {shape->y[i], shape->x[i]};
+          match_formation_set_position(&state->default_formation[tactic], mini_soccer_plan_slots[i], position, 0u);
+          match_formation_set_role(&state->default_formation[tactic], mini_soccer_plan_slots[i], shape->role[i], 0u);
+        }
+      }
+#endif
+    }
     state->default_formation_valid = 1;
   }
   if (have_formation)
@@ -8240,6 +8353,10 @@ static void prematch_gameplan_refresh_side(uint32_t side) {
                           ? match_squad_data_is_starting(
                                 squad_data, entry->player_id) != 0
                           : index < 11;
+#if PES_MINI_SOCCER_EXPERIMENT
+    if (mini_soccer_active())
+      entry->starting = entry->starting && mini_soccer_plan_slot_enabled(entry->order_no);
+#endif
     void *player = match_squad_data_get_tmpdb_player
                        ? match_squad_data_get_tmpdb_player(
                              squad_data, entry->player_id)
@@ -8334,7 +8451,11 @@ static void prematch_gameplan_refresh_side(uint32_t side) {
     state->player_count++;
   }
 
-  if (!state->field_count && state->player_count) {
+  if (!state->field_count && state->player_count
+#if PES_MINI_SOCCER_EXPERIMENT
+      && !mini_soccer_active()
+#endif
+      ) {
     state->field_count = state->player_count < 11
                              ? state->player_count
                              : 11;
@@ -8451,13 +8572,17 @@ static void prematch_gameplan_open_position_picker(
 
 static int prematch_gameplan_snapshot(uint32_t side, GameplanPreset *out);
 static int prematch_gameplan_save_preset(uint32_t side, uint32_t slot);
-static void prematch_gameplan_save_and_refresh(uint32_t side) {
+static int prematch_gameplan_save_and_refresh(uint32_t side) {
   if (side > 1)
-    return;
-  exhibition_save_matchplan_sides(1u << side);
+    return 0;
+#if PES_MINI_SOCCER_EXPERIMENT
+  mini_soccer_capture_squad_plan(side, exhibition_gameplan_sides[side].squad_data);
+#endif
+  const int saved = exhibition_save_matchplan_sides(1u << side);
   prematch_gameplan_refresh_side(side);
   if (native_office_plan_editor() && !live_gameplan_window)
-    prematch_gameplan_save_preset(side, ML_CURRENT_PLAN_SLOT);
+    return prematch_gameplan_save_preset(side, ML_CURRENT_PLAN_SLOT);
+  return saved;
 }
 
 // A failed validation must not leave a UI-only substitution behind. SquadData
@@ -8608,7 +8733,7 @@ static void prematch_gameplan_cycle_role(uint32_t side) {
 
 static void prematch_gameplan_apply_preset(uint32_t side) {
   PrematchGameplanSide *state = &exhibition_gameplan_sides[side];
-  if (!state->squad_data || state->field_count != 11 ||
+  if (!state->squad_data || state->field_count != PREMATCH_ACTIVE_PLAYER_COUNT ||
       state->formation_preset >= PREMATCH_FORMATION_PRESET_COUNT ||
       !match_squad_data_get_formation || !match_squad_data_set_formation ||
       !match_formation_set_position || !match_formation_set_role ||
@@ -8622,10 +8747,10 @@ static void prematch_gameplan_apply_preset(uint32_t side) {
   uint32_t used = 0;
   // Prefer each player's current role, then its line and nearby position.
   // Squad order is not a role index (teams use different native slot orders).
-  for (uint32_t slot = 0; slot < 11; slot++) {
+  for (uint32_t slot = 0; slot < state->field_count; slot++) {
     uint32_t best = PREMATCH_GAMEPLAN_NO_SELECTION;
     uint32_t best_score = UINT32_MAX;
-    for (uint32_t index = 0; index < 11; index++) {
+    for (uint32_t index = 0; index < state->field_count; index++) {
       const PrematchGameplanPlayer *player =
           prematch_gameplan_nth_player_const(state, 1, index);
       if (!player || player->order_no >= 11 || (used & (1u << index)))
@@ -8652,7 +8777,7 @@ static void prematch_gameplan_apply_preset(uint32_t side) {
     assigned[slot] = best;
     used |= 1u << best;
   }
-  for (uint32_t slot = 0; slot < 11; slot++) {
+  for (uint32_t slot = 0; slot < state->field_count; slot++) {
     const PrematchGameplanPlayer *player =
         prematch_gameplan_nth_player_const(state, 1, assigned[slot]);
     const uint8_t position[2] = {preset->y[slot], preset->x[slot]};
@@ -8660,7 +8785,7 @@ static void prematch_gameplan_apply_preset(uint32_t side) {
     match_formation_set_role(&formation, player->order_no, preset->role[slot], 0);
   }
   prematch_gameplan_store_formation(state->squad_data, state->tactics, &formation);
-  for (uint32_t slot = 0; slot < 11; slot++) {
+  for (uint32_t slot = 0; slot < state->field_count; slot++) {
     const PrematchGameplanPlayer *player =
         prematch_gameplan_nth_player_const(state, 1, assigned[slot]);
     match_squad_data_set_player_role_position(
@@ -8749,6 +8874,61 @@ static void prematch_gameplan_finish_drag(uint32_t side) {
   }
 }
 
+static void live_gameplan_update_current_kicker(uint32_t side, uint32_t kind,
+                                                uint32_t member) {
+  if (!live_gameplan_window || kind > 5u || member >= 40u ||
+      !match_global_registry_get_instance || !match_global_registry_get_order_info ||
+      !match_order_info_get_member_id || !match_global_registry_get_team_ai_info ||
+      !matchplan_additional_set_current_kicker || !exhibition_matchplan_get_instance)
+    return;
+  const uint8_t *registry = match_global_registry_get_instance();
+  if (!registry) return;
+  const uint8_t *info = NULL;
+  memcpy(&info, registry + 0x4f0u, sizeof(info));
+  if (!info) return;
+  uint32_t phase, status, restart, owner;
+  memcpy(&phase, info + 0x1168u, sizeof(phase));
+  memcpy(&status, info + 0x116cu, sizeof(status));
+  memcpy(&restart, info + 0x1514u, sizeof(restart));
+  memcpy(&owner, info + 0x1518u, sizeof(owner));
+  if (status != 3u || owner != side) return;
+
+  const int8_t *team_ai = match_global_registry_get_team_ai_info(registry, side);
+  const float *field = NULL;
+  float x, z;
+  memcpy(&field, registry + 0x4a10u, sizeof(field));
+  memcpy(&x, info + 0x151cu, sizeof(x));
+  memcpy(&z, info + 0x1524u, sizeof(z));
+  if (kind != fnx_gameplan_restart_taker_kind(restart, phase,
+          team_ai ? team_ai[0x254u] : 0, x, z, field ? field[0] : 0.0f))
+    return;
+
+  const void *orders = match_global_registry_get_order_info(registry, side);
+  uint8_t *plan = exhibition_matchplan_get_instance();
+  if (!orders || !plan) return;
+  for (uint32_t order = 0; order < 11u; ++order) {
+    const uint32_t player = side * 11u + order;
+    if (!info[0x1708u + player] ||
+        match_order_info_get_member_id(orders, order) != member)
+      continue;
+    // Pause captures the current event separately from the team's default.
+    // Update that native save slot so Resume uses the same eligible player.
+    void *additional = plan + 0x448u + side * 0x340u;
+    matchplan_additional_set_current_kicker(additional, 0u, (uint8_t)member);
+    if (restart == 5u) {
+      uint32_t secondary;
+      memcpy(&secondary, info + 0x1700u, sizeof(secondary));
+      if (secondary < 22u && secondary / 11u == side && info[0x1708u + secondary]) {
+        const uint32_t second_member = match_order_info_get_member_id(orders, secondary % 11u);
+        if (second_member < 40u)
+          matchplan_additional_set_current_kicker(additional, 1u,
+              second_member == member ? 0xffu : (uint8_t)second_member);
+      }
+    }
+    break;
+  }
+}
+
 static void prematch_gameplan_apply_position(uint32_t side) {
   if (side > 1)
     return;
@@ -8772,7 +8952,8 @@ static void prematch_gameplan_apply_position(uint32_t side) {
     return;
   }
   state->position_picker_open = 0;
-  prematch_gameplan_save_and_refresh(side);
+  if (prematch_gameplan_save_and_refresh(side) && row >= 1u && row <= 5u)
+    live_gameplan_update_current_kicker(side, fnx_gameplan_taker_kind(row), member_id);
 }
 
 static void prematch_gameplan_swap(uint32_t side) {
@@ -8854,6 +9035,11 @@ static void prematch_gameplan_swap_bench(uint32_t side, uint32_t first_index,
     return;
   const uint32_t first_order = match_squad_data_get_order_no(state->squad_data, first->player_id);
   const uint32_t second_order = match_squad_data_get_order_no(state->squad_data, second->player_id);
+#if PES_MINI_SOCCER_EXPERIMENT
+  if (mini_soccer_active()) {
+    if (mini_soccer_plan_slot_enabled(first_order) || mini_soccer_plan_slot_enabled(second_order)) return;
+  } else
+#endif
   if (first_order < 11u || second_order < 11u)
     return;
   const uint32_t focus_order = second_order < 18u ? second_order : first_order;
@@ -8870,8 +9056,15 @@ static void prematch_gameplan_swap_bench(uint32_t side, uint32_t first_index,
                                         first->player_id, second->player_id))
     return;
   state->selected_area = state->selected_index = PREMATCH_GAMEPLAN_NO_SELECTION;
-  state->bench_focus = focus_order - 11u;
+  state->bench_focus = focus_order >= 11u ? focus_order - 11u : 0u;
   prematch_gameplan_save_and_refresh(side);
+#if PES_MINI_SOCCER_EXPERIMENT
+  if (mini_soccer_active())
+    for (uint32_t i = 0; i < state->bench_count; ++i) {
+      const PrematchGameplanPlayer *p = prematch_gameplan_nth_player_const(state, 0u, i);
+      if (p && p->order_no == focus_order) { state->bench_focus = i; break; }
+    }
+#endif
 }
 
 static void prematch_gameplan_swap_field(uint32_t side, uint32_t first_index,
@@ -9237,8 +9430,12 @@ static int prematch_gameplan_load_preset(uint32_t side, uint32_t slot) {
 }
 
 static int local_rematch_allowed(void) {
+#if PES_MINI_SOCCER_EXPERIMENT
+  if (mini_story_lab_active() || competition_frontend_story_active()) return 0;
+#endif
   return local_rematch_transition_abi_ok &&
       __atomic_load_n(&local_rematch_valid, __ATOMIC_ACQUIRE) &&
+      !competition_frontend_mini_match_active() &&
       !competition_frontend_cup_match_active() &&
       !competition_frontend_league_match_active() && !ml_frontend_match_active() &&
       !manager_dummy_plan_editor();
@@ -9246,7 +9443,8 @@ static int local_rematch_allowed(void) {
 
 static void local_rematch_capture(void) {
   __atomic_store_n(&local_rematch_valid, 0, __ATOMIC_RELEASE);
-  if (competition_frontend_cup_match_active() ||
+  if (competition_frontend_mini_match_active() ||
+      competition_frontend_cup_match_active() ||
       competition_frontend_league_match_active() || ml_frontend_match_active() ||
       manager_dummy_plan_editor() || !local_rematch_session || !pes_controller_native_pad_lab_active()) return;
   prematch_gameplan_refresh_side(0);
@@ -9308,6 +9506,32 @@ static int exhibition_gameplan_init_fixture(void *data) {
   scene_runtime_note("prematch", "v66 new fixture: native plan eligibility, reservations and editor mode initialized");
   return 1;
 }
+
+#if PES_MINI_SOCCER_EXPERIMENT
+static int mini_soccer_seed_squad_plans(void) {
+  if (!mini_soccer_active()) return 1;
+  if (!match_squad_data_get_formation || !match_squad_data_set_formation ||
+      !match_formation_copy_assign || !match_formation_set_position ||
+      !match_formation_set_role) return 0;
+  for (uint32_t side = 0; side < 2u; ++side) {
+    void *squad = prematch_gameplan_resolve_squad(side);
+    if (!squad) return 0;
+    const FnxGameplanShape *shape = &mini_soccer_shapes[0];
+    for (uint32_t tactic = 0; tactic < 2u; ++tactic) {
+      TmpdbFormationValue f = match_squad_data_get_formation(squad, tactic);
+      for (uint32_t i = 0; i < MINI_SOCCER_PLAYERS_PER_SIDE; ++i) {
+        const uint8_t position[2] = {shape->y[i], shape->x[i]};
+        match_formation_set_position(&f, mini_soccer_plan_slots[i], position, 0u);
+        match_formation_set_role(&f, mini_soccer_plan_slots[i], shape->role[i], 0u);
+      }
+      prematch_gameplan_store_formation(squad, tactic, &f);
+    }
+    mini_soccer_capture_squad_plan(side, squad);
+  }
+  exhibition_save_matchplan_sides(3u);
+  return 1;
+}
+#endif
 
 static int exhibition_gameplan_prepare_matchplan(void) {
   debugPrintf("native 2P Game Plan: prepare begin\\n");
@@ -9377,10 +9601,17 @@ static int exhibition_gameplan_prepare_matchplan(void) {
   exhibition_refresh_squad_player_stats();
   debugPrintf("native 2P Game Plan: after squad stats\\n");
   if (!plan_ready && !manager_league_native_plan_seed()) return 0;
+#if PES_MINI_SOCCER_EXPERIMENT
+  if (!plan_ready && !mini_soccer_seed_squad_plans()) return 0;
+#endif
   prematch_gameplan_refresh_side(0);
   prematch_gameplan_refresh_side(1);
-  if (exhibition_gameplan_sides[0].field_count!=11u ||
-      exhibition_gameplan_sides[1].field_count!=11u) {
+  uint32_t expected_players = 11u;
+#if PES_MINI_SOCCER_EXPERIMENT
+  if (mini_soccer_active()) expected_players = MINI_SOCCER_PLAYERS_PER_SIDE;
+#endif
+  if (exhibition_gameplan_sides[0].field_count!=expected_players ||
+      exhibition_gameplan_sides[1].field_count!=expected_players) {
     debugPrintf("native 2P Game Plan: incomplete squads HOME=%u AWAY=%u\n",
                 exhibition_gameplan_sides[0].field_count,
                 exhibition_gameplan_sides[1].field_count);
@@ -9511,7 +9742,22 @@ static void prematch_gameplan_process_root(uint32_t side, uint32_t action) {
     } else if (state->root_focus == 1) {
       state->page = PES_PREMATCH_GAMEPLAN_PAGE_FORMATION;
       state->formation_focus = 0;
+#if PES_MINI_SOCCER_EXPERIMENT
+      if (mini_soccer_active()) {
+        state->formation_picker_open = 1u;
+        state->formation_picker_focus = state->formation_preset < PREMATCH_FORMATION_PRESET_COUNT
+            ? state->formation_preset : 0u;
+      }
+#endif
     } else if (state->root_focus == 2) {
+#if PES_MINI_SOCCER_EXPERIMENT
+      if (mini_soccer_active()) {
+        state->page = PES_PREMATCH_GAMEPLAN_PAGE_TACTIC;
+        state->formation_focus = 0u;
+        state->formation_picker_open = 0u;
+        return;
+      }
+#endif
       if (live_gameplan_window)
         return; // Native live substitutions cannot be replaced by a preset.
       state->page = PES_PREMATCH_GAMEPLAN_PAGE_PRESET;
@@ -9624,6 +9870,9 @@ static void prematch_gameplan_process_formation(uint32_t side,
   if (state->formation_picker_open) {
     if (action == PES_PAUSE_INPUT_BACK) {
       state->formation_picker_open = 0;
+#if PES_MINI_SOCCER_EXPERIMENT
+      if (mini_soccer_active()) state->page = PES_PREMATCH_GAMEPLAN_PAGE_ROOT;
+#endif
     } else if (action == PES_PAUSE_INPUT_UP || action == PES_PAUSE_INPUT_LEFT) {
       state->formation_picker_focus = state->formation_picker_focus
           ? state->formation_picker_focus - 1 : PREMATCH_FORMATION_PRESET_COUNT;
@@ -9637,6 +9886,9 @@ static void prematch_gameplan_process_formation(uint32_t side,
         prematch_gameplan_apply_preset(side);
       }
       state->formation_picker_open = 0;
+#if PES_MINI_SOCCER_EXPERIMENT
+      if (mini_soccer_active()) state->page = PES_PREMATCH_GAMEPLAN_PAGE_ROOT;
+#endif
     }
     return;
   }
@@ -9677,6 +9929,17 @@ static void prematch_gameplan_process_formation(uint32_t side,
     }
   }
 }
+
+#if PES_MINI_SOCCER_EXPERIMENT
+static void prematch_gameplan_process_tactic(uint32_t side, uint32_t action) {
+  PrematchGameplanSide *state = &exhibition_gameplan_sides[side];
+  state->formation_focus = 0u;
+  if (action == PES_PAUSE_INPUT_BACK) state->page = PES_PREMATCH_GAMEPLAN_PAGE_ROOT;
+  else if (action == PES_PAUSE_INPUT_LEFT || action == PES_PAUSE_INPUT_RIGHT ||
+      action == PES_PAUSE_INPUT_DECIDE)
+    prematch_gameplan_toggle_formation_setting(side, 0u);
+}
+#endif
 
 static void prematch_gameplan_finish_preset(uint32_t side) {
   PrematchGameplanSide *state = &exhibition_gameplan_sides[side];
@@ -9978,6 +10241,10 @@ static void exhibition_gameplan_process_pending(void) {
       prematch_gameplan_process_substitute(side, action);
     else if (state->page == PES_PREMATCH_GAMEPLAN_PAGE_FORMATION)
       prematch_gameplan_process_formation(side, action);
+#if PES_MINI_SOCCER_EXPERIMENT
+    else if (state->page == PES_PREMATCH_GAMEPLAN_PAGE_TACTIC)
+      prematch_gameplan_process_tactic(side, action);
+#endif
     else if (state->page == PES_PREMATCH_GAMEPLAN_PAGE_PRESET)
       prematch_gameplan_process_preset(side, action);
     else if (state->page == PES_PREMATCH_GAMEPLAN_PAGE_POSITIONS)
@@ -10018,6 +10285,12 @@ const char *pes_controller_custom_prematch_gameplan_player_name(
 
 int pes_controller_gameplan_bench_locked(uint32_t pad, uint32_t index) {
   const PrematchGameplanPlayer *p = prematch_gameplan_public_player(pad, 0, index);
+#if PES_MINI_SOCCER_EXPERIMENT
+  /* The four inactive native starters are pre-match reserves. Only native
+   * registered substitutes can be reserved after kickoff. */
+  if (live_gameplan_window && mini_soccer_active() && p &&
+      (p->order_no < 11u || p->order_no >= 18u)) return 1;
+#endif
   return live_gameplan_window && p && p->member_id < PREMATCH_GAMEPLAN_MAX_PLAYERS &&
       (live_substitution_locked[pad] & (1ULL << p->member_id)) != 0;
 }
@@ -10119,13 +10392,15 @@ uint32_t pes_controller_custom_prematch_gameplan_formation_picker_active(uint32_
 
 uint32_t pes_controller_custom_prematch_gameplan_formation_row_count(uint32_t pad) {
   return pes_controller_custom_prematch_gameplan_formation_picker_active(pad)
-      ? 5u : PES_PREMATCH_FORMATION_ROW_COUNT;
+      ? (PREMATCH_FORMATION_PRESET_COUNT + 1u < 5u ? PREMATCH_FORMATION_PRESET_COUNT + 1u : 5u)
+      : PES_PREMATCH_FORMATION_ROW_COUNT;
 }
 
 uint32_t pes_controller_custom_prematch_gameplan_formation_scroll(uint32_t pad) {
   if (!pes_controller_custom_prematch_gameplan_formation_picker_active(pad)) return 0;
   const uint32_t focus = exhibition_gameplan_sides[pad].formation_picker_focus;
-  const uint32_t last = PREMATCH_FORMATION_PRESET_COUNT + 1u - 5u;
+  const uint32_t total = PREMATCH_FORMATION_PRESET_COUNT + 1u;
+  const uint32_t last = total > 5u ? total - 5u : 0u;
   const uint32_t start = focus > 2u ? focus - 2u : 0u;
   return start < last ? start : last;
 }
@@ -10354,7 +10629,7 @@ int pes_controller_mini_soccer_rules_active(void) {
 
 const char *pes_controller_custom_info_popup_title(void) {
 #if PES_MINI_SOCCER_EXPERIMENT
-  if (pes_controller_mini_soccer_rules_active()) return "MINI SOCCER 6V6";
+  if (pes_controller_mini_soccer_rules_active()) return "MINI SOCCER";
 #endif
   if (__atomic_load_n(&match_pause_custom_active, __ATOMIC_ACQUIRE)) {
     const uint32_t page =
@@ -10419,10 +10694,10 @@ const char *pes_controller_custom_info_popup_line(uint32_t index) {
 #if PES_MINI_SOCCER_EXPERIMENT
   if (pes_controller_mini_soccer_rules_active()) {
     static const char *const rules[] = {
-      "EXPERIMENTAL - OFFLINE VS COM",
-      "1 KEEPER + 5 PLAYERS PER TEAM",
+      "EXPERIMENTAL - VS COM OR LOCAL 2 PLAYER",
+      "1 KEEPER + 6 PLAYERS PER TEAM",
       "55.75 X 48.17 M - MINI ARENA",
-      "FIXED LINEUP FOR THIS PROTOTYPE",
+      "GAME PLAN - SUBSTITUTE / FORMATION / TACTIC",
       "FIXED CORNER SHAPE - NATIVE MATCH RULES"
     };
     return index < 5u ? rules[index] : "";
@@ -11886,11 +12161,7 @@ static void main_menu_info_close(void) {
 // Switch title.  This call is made from the menu-selection path, which is the
 // frontend thread that owns applet transitions; gameplay is not armed until
 // the applet returns and both No1/No2 slots are present.
-static int main_menu_require_two_controller_slots(int preserve_match_ui) {
-  uint32_t connected = pes_controller_native_hid_connected_mask();
-  if ((connected & 3u) == 3u)
-    return 1;
-
+static int main_menu_show_two_controller_support(int preserve_match_ui) {
   HidLaControllerSupportArg arg;
   hidLaCreateControllerSupportArg(&arg);
   arg.hdr.player_count_min = 2;
@@ -11909,11 +12180,11 @@ static int main_menu_require_two_controller_slots(int preserve_match_ui) {
 
   HidLaControllerSupportResultInfo result = {0};
   const Result rc = hidLaShowControllerSupport(&result, &arg);
-  connected = pes_controller_native_hid_connected_mask();
+  uint32_t connected = pes_controller_native_hid_connected_mask();
   // The input-poll thread may not have sampled the new Npad assignments yet;
   // the applet result is authoritative at this boundary and prevents a
   // successful two-player pairing from being rejected for one stale frame.
-  if (result.player_count >= 2) {
+  if (R_SUCCEEDED(rc) && result.player_count >= 2) {
     connected |= 3u;
     pes_controller_native_hid_connection_update(connected);
   }
@@ -11927,7 +12198,14 @@ static int main_menu_require_two_controller_slots(int preserve_match_ui) {
               "selected=%u HID=0x%x recovery=%d\n",
               rc, (int)result.player_count, result.selected_id, connected,
               preserve_match_ui != 0);
-  return (connected & 3u) == 3u;
+  return R_SUCCEEDED(rc) && result.player_count >= 2 &&
+      (connected & 3u) == 3u;
+}
+
+static int main_menu_require_two_controller_slots(int preserve_match_ui) {
+  if ((pes_controller_native_hid_connected_mask() & 3u) == 3u)
+    return 1;
+  return main_menu_show_two_controller_support(preserve_match_ui);
 }
 
 // Start the proven TutorialMatch bootstrap after the custom selector has
@@ -12000,6 +12278,8 @@ static int main_menu_start_exhibition_match(void) {
   /* A reused TutorialMatch object still starts a new native admission map. */
   if (mini_soccer_active()) {
     mini_soccer_players_prepare_match();
+    if (mini_soccer_footballer_active())
+      mini_soccer_footballer_prepare_match((uint32_t)armGetSystemTick());
     mini_soccer_pitch_reset_scene();
   }
 #endif
@@ -12209,12 +12489,6 @@ static void main_menu_2p_prematch_hub_process_pending(void) {
   }
   const int game_plan = action == 4;
   if (game_plan) {
-#if PES_MINI_SOCCER_EXPERIMENT
-    if (mini_soccer_active()) {
-      main_menu_info_open(MAIN_MENU_INFO_MINI_SOCCER);
-      return;
-    }
-#endif
     main_menu_2p_native_uniform_close();
     exhibition_gameplan_open_custom();
     return;
@@ -12261,6 +12535,10 @@ static void main_menu_2p_prematch_hub_process_pending(void) {
   exhibition_apply_selected_uniforms(NULL);
   if (!player_commentary_roster_play_gate()) return;
 start_strategy:
+#if PES_MINI_SOCCER_EXPERIMENT
+  if (mini_soccer_footballer_active())
+    mini_soccer_footballer_prepare_match((uint32_t)armGetSystemTick());
+#endif
   if (!game_plan) {
     __atomic_store_n(&kickoff_loading_armed, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&main_menu_2p_transition_active, 1,
@@ -12323,6 +12601,23 @@ static int native_two_player_recovery_tick(void) {
     debugPrintf("native 2P recovery: still waiting for No1+No2\n");
   }
   return 1;
+}
+
+static void main_menu_story_name_input(void) {
+  SwkbdConfig keyboard;
+  char name[MINI_STORY_NAME_CAPACITY] = {0};
+  if (R_FAILED(swkbdCreate(&keyboard, 0))) return;
+  MiniStoryView view;
+  competition_frontend_story_view(&view);
+  swkbdConfigMakePresetDefault(&keyboard);
+  swkbdConfigSetType(&keyboard, SwkbdType_QWERTY);
+  swkbdConfigSetHeaderText(&keyboard, "PLAYER NAME");
+  swkbdConfigSetStringLenMin(&keyboard, 1);
+  swkbdConfigSetStringLenMax(&keyboard, 24);
+  swkbdConfigSetInitialText(&keyboard, view.player.name);
+  const Result result = swkbdShow(&keyboard, name, sizeof(name));
+  swkbdClose(&keyboard);
+  competition_frontend_story_name_result(R_SUCCEEDED(result) ? name : NULL);
 }
 
 static void main_menu_manager_name_input(void) {
@@ -12419,9 +12714,17 @@ static int local_rematch_process_pending(void) {
         uint32_t select_mode = local_rematch_two_player
             ? COMPETITION_ACTION_TWO_PLAYER : COMPETITION_ACTION_EXHIBITION;
 #if PES_MINI_SOCCER_EXPERIMENT
-        if (mini_soccer_active()) select_mode = COMPETITION_ACTION_MINI_SOCCER;
+        if (mini_soccer_active()) select_mode = pes_controller_exhibition_single_controller_mode()
+            ? COMPETITION_ACTION_MINI_SOCCER : COMPETITION_ACTION_MINI_SOCCER_TWO_PLAYER;
 #endif
-        main_menu_activate_match_mode(select_mode);
+#if PES_MINI_SOCCER_EXPERIMENT
+        if (mini_soccer_footballer_active()) {
+          mini_soccer_footballer_end();
+          mini_soccer_end();
+          competition_frontend_reselect_mini_footballer();
+        } else
+#endif
+          main_menu_activate_match_mode(select_mode);
         __atomic_store_n(&local_rematch_handoff_cover,0u,__ATOMIC_RELEASE);
         __atomic_store_n(&local_rematch_valid, 0, __ATOMIC_RELEASE);
         scene_runtime_note("local rematch","select team dispatched on new frontend");
@@ -12458,6 +12761,10 @@ void pes_main_menu_pad_axes(float x, float y) {
 }
 void pes_main_menu_pad_event(uint32_t buttons, uint32_t previous_buttons) {
   static NxManagerDevShortcut dev_shortcut;
+#if PES_MINI_SOCCER_EXPERIMENT
+  if (mini_story_model_frame(buttons)) return;
+  mini_story_lab_apply_camera();
+#endif
   /* Network completion and TEST-clock polling must progress while the loading
    * cover blocks controller input. In particular, the clock cover is released
    * by the frontend tick itself, rather than by the HTTP worker. */
@@ -12480,6 +12787,16 @@ void pes_main_menu_pad_event(uint32_t buttons, uint32_t previous_buttons) {
    * native controller gate, otherwise Exhibition/2P falls through to the
    * rebuilt main page instead of opening its selector. */
   const uint32_t queued_action = competition_frontend_take_action();
+#if PES_MINI_SOCCER_EXPERIMENT
+  if (queued_action == COMPETITION_ACTION_MINI_STORY_MODEL) {
+    mini_story_model_open(buttons);
+    return;
+  }
+#endif
+  if (queued_action == COMPETITION_ACTION_MINI_STORY_NAME) {
+    main_menu_story_name_input();
+    return;
+  }
   if (queued_action == COMPETITION_ACTION_MANAGER_NAME) {
     main_menu_manager_name_input();
     return;
@@ -12488,6 +12805,11 @@ void pes_main_menu_pad_event(uint32_t buttons, uint32_t previous_buttons) {
       queued_action == COMPETITION_ACTION_TWO_PLAYER
 #if PES_MINI_SOCCER_EXPERIMENT
       || queued_action == COMPETITION_ACTION_MINI_SOCCER
+      || queued_action == COMPETITION_ACTION_MINI_SOCCER_TWO_PLAYER
+      || queued_action == COMPETITION_ACTION_MINI_FOOTBALLER
+      || queued_action == COMPETITION_ACTION_MINI_COMPETITION
+      || queued_action == COMPETITION_ACTION_MINI_STORY_BENCH_TEST
+      || queued_action == COMPETITION_ACTION_MINI_STORY_MATCH
 #endif
       ) {
     main_menu_activate_match_mode(queued_action);
@@ -12514,6 +12836,16 @@ void pes_main_menu_pad_event(uint32_t buttons, uint32_t previous_buttons) {
         (int16_t)menu_axes,(int16_t)(menu_axes>>16),
         armTicksToNs(armGetSystemTick())/1000000u);
     const uint32_t action = competition_frontend_take_action();
+#if PES_MINI_SOCCER_EXPERIMENT
+    if (action == COMPETITION_ACTION_MINI_STORY_MODEL) {
+      mini_story_model_open(buttons);
+      return;
+    }
+#endif
+    if (action == COMPETITION_ACTION_MINI_STORY_NAME) {
+      main_menu_story_name_input();
+      return;
+    }
     if (action == COMPETITION_ACTION_MANAGER_NAME) {
       main_menu_manager_name_input();
       return;
@@ -12522,6 +12854,11 @@ void pes_main_menu_pad_event(uint32_t buttons, uint32_t previous_buttons) {
         action == COMPETITION_ACTION_TWO_PLAYER
 #if PES_MINI_SOCCER_EXPERIMENT
         || action == COMPETITION_ACTION_MINI_SOCCER
+        || action == COMPETITION_ACTION_MINI_SOCCER_TWO_PLAYER
+        || action == COMPETITION_ACTION_MINI_FOOTBALLER
+        || action == COMPETITION_ACTION_MINI_COMPETITION
+        || action == COMPETITION_ACTION_MINI_STORY_BENCH_TEST
+        || action == COMPETITION_ACTION_MINI_STORY_MATCH
 #endif
         )
       main_menu_activate_match_mode(action);
@@ -12640,9 +12977,15 @@ void pes_main_menu_pad_event(uint32_t buttons, uint32_t previous_buttons) {
 void pes_main_menu_simplify(void *window) {
   static int logged;
 #if PES_MINI_SOCCER_EXPERIMENT
+  const int return_story_lab = mini_story_lab_active();
+  const int return_footballer = mini_soccer_footballer_active() && !local_rematch_request;
   /* Rematch travels through the native menu before dispatching its queued
-   * fixture. A deliberate return to the menu ends the 6v6 scope instead. */
-  if (!local_rematch_request) mini_soccer_end();
+   * fixture. A deliberate return to the menu ends the 7v7 scope instead. */
+  if (!local_rematch_request) {
+    mini_story_lab_end();
+    mini_soccer_footballer_end();
+    mini_soccer_end();
+  }
 #endif
   local_rematch_session = 0;
   main_menu_match_page = NULL;
@@ -12759,6 +13102,11 @@ void pes_main_menu_simplify(void *window) {
   fixdemo_trophy_end_match();
   competition_frontend_cup_restore_after_match();
   competition_frontend_league_restore_after_match();
+  competition_frontend_mini_restore_after_match();
+#if PES_MINI_SOCCER_EXPERIMENT
+  if (return_footballer) competition_frontend_open_mini_modes(2u);
+  if (return_story_lab) competition_frontend_open_mini_modes(2u);
+#endif
   // The queued local request was released at the frontend ownership boundary,
   // independently of whether the optional stock page nodes were present.
 }
@@ -12817,15 +13165,30 @@ uintptr_t pes_main_menu_selected_entry(void *window,
 
 static void main_menu_activate_match_mode(uint32_t mode) {
 #if PES_MINI_SOCCER_EXPERIMENT
-  if (mode == COMPETITION_ACTION_MINI_SOCCER) {
+  if (mode == COMPETITION_ACTION_MINI_STORY_BENCH_TEST) {
+    main_menu_activate_story_bench_test();
+    return;
+  }
+  if (mode == COMPETITION_ACTION_MINI_STORY_MATCH) {
+    // Wait for a verified match-local created-player binding.
+    competition_frontend_story_handoff_result(0);
+    return;
+  }
+  if (mode == COMPETITION_ACTION_MINI_FOOTBALLER || mode == COMPETITION_ACTION_MINI_COMPETITION) {
+    main_menu_activate_mini_fixture(mode == COMPETITION_ACTION_MINI_FOOTBALLER);
+    return;
+  }
+  mini_soccer_footballer_end();
+  if (mode == COMPETITION_ACTION_MINI_SOCCER || mode == COMPETITION_ACTION_MINI_SOCCER_TWO_PLAYER) {
     if (!mini_soccer_begin()) {
       competition_frontend_match_action_failed("MINI SOCCER PACKAGE OR NATIVE SETUP UNAVAILABLE");
       return;
     }
     mini_soccer_players_prepare_match();
     mini_soccer_pitch_reset_scene();
-    scene_runtime_note("mini soccer", "experimental 6v6 selected; native admission and pitch hooks ready");
-    mode = COMPETITION_ACTION_EXHIBITION;
+    scene_runtime_note("mini soccer", "experimental 7v7 selected; native admission and pitch hooks ready");
+    mode = mode == COMPETITION_ACTION_MINI_SOCCER_TWO_PLAYER
+        ? COMPETITION_ACTION_TWO_PLAYER : COMPETITION_ACTION_EXHIBITION;
   } else {
     mini_soccer_end();
   }
@@ -12844,11 +13207,16 @@ static void main_menu_activate_match_mode(uint32_t mode) {
     /* Keep the custom Match submenu as the visual owner while the native
      * Change Grip/Order applet is open.  Passing preserve_match_ui=1 avoids
      * reactivating the old four-tile page when the applet is cancelled. */
-    if (!main_menu_require_two_controller_slots(1)) {
+    /* Initial P2 entry always offers native Change Grip/Order. The separate
+     * kickoff recovery gate skips it when both slots are already connected. */
+    if (!main_menu_show_two_controller_support(1)) {
       // B/back from the native applet (or closing it without a second slot)
       // leaves the Match submenu focused on 2P.  Do not arm a partial session
       // and do not fall back to the old custom/touch-only popup.
       debugPrintf("native 2P lab: not armed; two controller slots required\n");
+#if PES_MINI_SOCCER_EXPERIMENT
+      mini_soccer_end();
+#endif
       competition_frontend_match_action_result(0);
       return;
     }
@@ -12865,6 +13233,72 @@ static void main_menu_activate_match_mode(uint32_t mode) {
     return;
   }
 }
+
+#if PES_MINI_SOCCER_EXPERIMENT
+static void main_menu_activate_mini_fixture(int footballer) {
+  uint32_t home = competition_frontend_mini_selected_team(), away = 0u;
+  if (footballer) away = competition_frontend_mini_random_opponent(home);
+  else if (!competition_frontend_mini_match_teams(&home, &away)) {
+    competition_frontend_mini_handoff_result(0);
+    return;
+  }
+  if (!home || !away || home == away || !mini_soccer_begin()) {
+    competition_frontend_match_action_failed("MINI SOCCER PACKAGE OR NATIVE SETUP UNAVAILABLE");
+    return;
+  }
+  mini_soccer_footballer_end();
+  if (footballer && !mini_soccer_footballer_begin((uint32_t)armGetSystemTick())) {
+    mini_soccer_end();
+    competition_frontend_match_action_failed("BECOME FOOTBALLER NATIVE SETUP UNAVAILABLE");
+    return;
+  }
+  mini_soccer_players_prepare_match();
+  mini_soccer_pitch_reset_scene();
+  __atomic_store_n(&exhibition_home_team_id, home, __ATOMIC_RELEASE);
+  __atomic_store_n(&exhibition_away_team_id, away, __ATOMIC_RELEASE);
+  __atomic_store_n(&main_menu_2p_team_selector_exhibition_mode, 1u, __ATOMIC_RELEASE);
+  __atomic_store_n(&main_menu_2p_prematch_bootstrap_mode, MAIN_MENU_2P_PREMATCH_BOOT_HUB, __ATOMIC_RELEASE);
+  /* Mini Competition is a table: every fixture permits a draw. */
+  if (!footballer) {
+    __atomic_store_n(&exhibition_settings_extra_time, 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&exhibition_settings_penalties, 0u, __ATOMIC_RELEASE);
+  }
+  const int started = main_menu_start_exhibition_match();
+  if (!footballer) {
+    local_rematch_session = 0u;
+    competition_frontend_mini_handoff_result(started);
+  } else if (started) competition_frontend_match_action_result(1);
+  else competition_frontend_match_action_failed("MATCH COULD NOT START - PLEASE RETRY");
+  if (!started) {
+    mini_soccer_footballer_end();
+    mini_soccer_end();
+  }
+}
+
+static void main_menu_activate_story_bench_test(void) {
+  const uint32_t home = competition_frontend_mini_selected_team();
+  const uint32_t away = competition_frontend_mini_random_opponent(home);
+  if (!home || !away || home == away || !competition_frontend_story_bench_test_available() || !mini_soccer_begin()) {
+    competition_frontend_match_action_failed("BENCH TEST NATIVE SETUP UNAVAILABLE");
+    return;
+  }
+  mini_soccer_footballer_end();
+  mini_story_lab_begin();
+  __atomic_store_n(&exhibition_home_team_id, home, __ATOMIC_RELEASE);
+  __atomic_store_n(&exhibition_away_team_id, away, __ATOMIC_RELEASE);
+  __atomic_store_n(&main_menu_2p_team_selector_exhibition_mode, 1u, __ATOMIC_RELEASE);
+  __atomic_store_n(&main_menu_2p_prematch_bootstrap_mode, MAIN_MENU_2P_PREMATCH_BOOT_HUB, __ATOMIC_RELEASE);
+  if (!main_menu_start_exhibition_match()) {
+    mini_story_lab_end();
+    mini_soccer_end();
+    competition_frontend_match_action_failed("BENCH TEST COULD NOT START");
+    return;
+  }
+  local_rematch_session = 0u;
+  competition_frontend_match_action_result(1);
+  scene_runtime_note("mini story lab", "fixture armed; HOME bench, native 7 minute duration");
+}
+#endif
 
 static void main_menu_activate_cup_fixture(void) {
 #if PES_MINI_SOCCER_EXPERIMENT
@@ -16348,6 +16782,9 @@ static void pause_set_tmpdb_camera_settings(void *registry_camera,
   if (pause_set_tmpdb_camera_original)
     pause_set_tmpdb_camera_original(registry_camera, tmpdb_camera,
                                     resident_work);
+#if PES_MINI_SOCCER_EXPERIMENT
+  mini_soccer_footballer_camera_settings(registry_camera);
+#endif
   if (registry_camera && tmpdb_camera) {
 #ifdef PERF_TRACE
     const uint8_t type = *(const uint8_t *)tmpdb_camera;
@@ -16707,11 +17144,18 @@ static void pause_settings_prepare_match_camera(void) {
   // Keep the user's selection for subsequent matches in this app session;
   // retain the new match's other camera bytes, not a stale resident snapshot.
   settings[0] = preset.native_type;
+#if PES_MINI_SOCCER_EXPERIMENT
+  if (mini_soccer_footballer_active()) { settings[0] = 10u; settings[1] = 1u; }
+#endif
   __atomic_store_n(&pause_camera_dynamic_wide_custom,
                    preset.dynamic_wide_custom, __ATOMIC_RELEASE);
   __atomic_store_n(&pause_camera_stadium_v2,preset.stadium_v2,__ATOMIC_RELEASE);
   __atomic_add_fetch(&pause_camera_revision,1u,__ATOMIC_ACQ_REL);
-  pause_settings_capture_camera();
+  /* Locked experimental cameras must not replace the user's normal preset. */
+#if PES_MINI_SOCCER_EXPERIMENT
+  if (!mini_soccer_active())
+#endif
+    pause_settings_capture_camera();
 }
 
 static void pause_settings_restore_camera(void *window) {
@@ -16719,7 +17163,8 @@ static void pause_settings_restore_camera(void *window) {
   if (mini_soccer_active()) {
     unsigned char *settings = pause_settings_tmpdb_camera(NULL);
     if (!settings) return;
-    settings[0] = 5u;
+    settings[0] = mini_soccer_footballer_active() ? 10u : 5u;
+    if (mini_soccer_footballer_active()) settings[1] = 1u;
     __atomic_store_n(&pause_camera_dynamic_wide_custom, 0u, __ATOMIC_RELEASE);
     __atomic_store_n(&pause_camera_stadium_v2, 0u, __ATOMIC_RELEASE);
     pause_settings_apply_camera(window);
@@ -16897,7 +17342,8 @@ const char *pes_controller_pause_settings_value(uint32_t index) {
                                          __ATOMIC_ACQUIRE);
 #if PES_MINI_SOCCER_EXPERIMENT
   if (mini_soccer_active()) {
-    if (page == PAUSE_SETTINGS_PAGE_CAMERA) return index == 0u ? "DYNAMIC WIDE" : "";
+    if (page == PAUSE_SETTINGS_PAGE_CAMERA)
+      return index == 0u ? (mini_soccer_footballer_active() ? "PLAYER" : "DYNAMIC WIDE") : "";
     if (index >= 6u) return "";
     if (index == 5u) index = 6u;
   }
@@ -17167,7 +17613,11 @@ static void match_result_prepare_skin(void *window) {
 }
 
 static int match_result_competition_finished(void) {
-  return (competition_frontend_cup_match_active() ||
+  return (competition_frontend_mini_match_active() ||
+#if PES_MINI_SOCCER_EXPERIMENT
+          mini_story_lab_active() || competition_frontend_story_active() ||
+#endif
+          competition_frontend_cup_match_active() ||
           competition_frontend_league_match_active()) &&
       __atomic_load_n(&match_result_page, __ATOMIC_ACQUIRE) ==
           MATCH_RESULT_PAGE_FINAL &&
@@ -17268,6 +17718,9 @@ static void match_result_record_league_score(uint32_t home_goals,
 
 static void match_result_record_competition_score(void) {
   if (!match_result_competition_finished()) return;
+#if PES_MINI_SOCCER_EXPERIMENT
+  mini_story_lab_log_result();
+#endif
   uint32_t home_goals = 0, away_goals = 0;
   if (pes_controller_pause_score(0, &home_goals) &&
       pes_controller_pause_score(1, &away_goals)) {
@@ -17279,6 +17732,9 @@ static void match_result_record_competition_score(void) {
       competition_frontend_cup_match_result(home_goals, away_goals);
     if (competition_frontend_league_match_active())
       match_result_record_league_score(home_goals, away_goals);
+    if (competition_frontend_mini_match_active())
+      competition_frontend_mini_match_result(
+          exhibition_home_team_id, exhibition_away_team_id, home_goals, away_goals);
 #ifdef DEBUG_LOG
     if (competition_frontend_cup_match_active()) {
       const CupTournament *cup = competition_frontend_cup_tournament();
@@ -17386,12 +17842,6 @@ static void match_result_process_controller_input(void *window) {
     return;
   }
   if (chosen == MATCH_RESULT_ACTION_GAME_PLAN) {
-#if PES_MINI_SOCCER_EXPERIMENT
-    if (mini_soccer_active()) {
-      main_menu_info_open(MAIN_MENU_INFO_MINI_SOCCER);
-      return;
-    }
-#endif
     __atomic_store_n(&live_gameplan_returning_to_pause, 0, __ATOMIC_RELEASE);
     live_gameplan_open_requested = 1;
     __atomic_store_n(&pause_editor_transition_tick, armGetSystemTick(), __ATOMIC_RELEASE);
@@ -17532,16 +17982,14 @@ const char *pes_controller_match_result_card_label(uint32_t index) {
     case MATCH_RESULT_ACTION_OVERTIME:
       return "GO TO OVERTIME";
     case MATCH_RESULT_ACTION_GAME_PLAN:
-#if PES_MINI_SOCCER_EXPERIMENT
-      if (mini_soccer_active()) return "6V6 RULES";
-#endif
       return "GAME PLAN";
     case MATCH_RESULT_ACTION_REMATCH:
       return "REMATCH";
     case MATCH_RESULT_ACTION_SELECT_TEAM:
       return "SELECT TEAM";
     case MATCH_RESULT_ACTION_BACK_TO_MENU:
-      return competition_frontend_cup_match_active() ? "BACK TO CUP" :
+      return competition_frontend_mini_match_active() ? "BACK TO COMPETITION" :
+             competition_frontend_cup_match_active() ? "BACK TO CUP" :
              ml_frontend_match_active() ? "BACK TO MASTER LEAGUE" :
              competition_frontend_league_match_active() ? "BACK TO LEAGUE" :
              "TOP TO MENU";
@@ -17815,10 +18263,6 @@ uintptr_t pes_match_pause_update_entry(void *window, uint32_t pad_status) {
       if (pes_controller_mini_soccer_rules_active()) {
         if (action == PES_PAUSE_INPUT_BACK || action == PES_PAUSE_INPUT_DECIDE)
           main_menu_info_close();
-        return match_pause_update_resume;
-      }
-      if (mini_soccer_active() && action == PES_PAUSE_INPUT_DECIDE && focus == 0u) {
-        main_menu_info_open(MAIN_MENU_INFO_MINI_SOCCER);
         return match_pause_update_resume;
       }
 #endif
@@ -18210,6 +18654,9 @@ uintptr_t cobra_pad_apply_input(void *pad_ptr) {
   const uint32_t menu_confirm = __atomic_exchange_n(
       &main_menu_confirm_pending, 0, __ATOMIC_ACQ_REL);
   if (menu_confirm && pes_main_menu_controller_active() &&
+#if PES_MINI_SOCCER_EXPERIMENT
+      pes_story_model_state() == PES_STORY_MODEL_OFF &&
+#endif
       !pes_controller_start_prompt(NULL, NULL)) {
     /* Controller A is also delivered through the mobile/menu tap bridge.
      * Once the modular frontend owns the screen, the pending value still
@@ -18230,6 +18677,7 @@ uintptr_t cobra_pad_apply_input(void *pad_ptr) {
     if(competition_frontend_state()!=COMPETITION_FRONTEND_MANAGER_DUMMY)frame.visible_watch=0;
     custom_playlist_native_tick(custom_playlist_scene_mode(frame.visible_watch),stamp);
     manager_league_audio_publish(&frame);manager_league_audio_native_pump(stamp);
+    mini_soccer_audio_scene_tick(stamp);
   }
   league_process_portrait_requests();
   match_hud_process_portrait_requests();
@@ -18725,12 +19173,32 @@ extern void ue4_object_initializer_resize_hook(void);
 #include "native_weather.inc"
 #if PES_MINI_SOCCER_EXPERIMENT
 #include "mini_soccer_players.inc"
+#include "mini_soccer_footballer.inc"
+#include "mini_soccer_story_native.inc"
+#include "mini_soccer_story_model.inc"
 #include "mini_soccer_setpieces.inc"
 #include "mini_soccer_fence.inc"
 #endif
 #include "mini_soccer_presentation.inc"
 #include "referee_presentation.h"
 static uint32_t referee_presentation_layout_ok;
+
+static void mini_soccer_audio_scene_tick(uint64_t now_ms) {
+#if PES_MINI_SOCCER_EXPERIMENT
+  const int selected=mini_soccer_active();
+  const uint32_t phase=selected ? match_result_current_phase() : MATCH_PHASE_INVALID;
+  const int playing=phase==1u || phase==3u || phase==5u || phase==7u;
+  const int live=selected && playing &&
+      pes_mobile_control_active_mode()!=PES_MOBILE_CONTROL_UNKNOWN &&
+      !pes_controller_2p_transition_active() &&
+      !pes_controller_pause_skin_active() && !pes_controller_pause_transition() &&
+      !pes_controller_match_result_skin() && !pes_controller_match_result_transition() &&
+      !referee_recorded_replay_active() && !pes_controller_fix_demo_skip_active();
+  mini_soccer_audio_tick(selected,live,now_ms);
+#else
+  (void)now_ms;
+#endif
+}
 
 static const unsigned char *referee_presentation_code(
     so_module *module, const char *symbol, size_t bytes) {
@@ -19028,6 +19496,9 @@ void install_ue4_hooks(so_module *module) {
 #if PES_MINI_SOCCER_EXPERIMENT
   mini_soccer_set_capability(MINI_SOCCER_CAP_PRESENTATION, mini_presentation_ready);
   mini_soccer_players_install(module);
+  mini_soccer_footballer_install(module);
+  mini_story_lab_install(module);
+  mini_story_model_install(module);
   if (stadium_canary_installed)
     mini_soccer_pitch_install(module);
   else
@@ -20849,6 +21320,8 @@ void install_ue4_hooks(so_module *module) {
       module, "_ZN9matchPlan14CommonDataInfo11SetMemberIdE7OrderNo8MemberId");
   matchplan_common_set_match_order = (void *)so_find_addr_rx(
       module, "_ZN9matchPlan14CommonDataInfo19SetMatchPlayerOrderEv");
+  matchplan_additional_set_current_kicker = (void *)so_try_find_addr_rx(
+      module, "_ZN9matchPlan18AdditionalDataInfo16SetCurrentKickerENS0_16KickerSelectKindEh");
   match_squad_data_copy_assign =
       (void *)so_find_addr_rx(module, "_ZN5tmpdb9SquadDataaSERKS0_");
   match_squad_data_get_tmpdb_player =

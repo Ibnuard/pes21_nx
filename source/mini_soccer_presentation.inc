@@ -1,3 +1,4 @@
+#include "mini_soccer_audio.h"
 /* Crowd-only audio and visual-only referee policy. Include in ue4_hooks.c.
  * The audio fix also serves ordinary CHANT settings: native option 3 changes
  * Crowd, Stadium_Music, SA AND On_the_Field, so it is not a chant-only control.
@@ -17,7 +18,10 @@ static int32_t mini_presentation_category_filter(const char *category,
                                                  float volume) {
   if (mini_soccer_active() && category &&
       !strcmp(category, "OptVol_Crowd")) volume = 0.0f;
-  return mini_presentation_category_native(category, volume);
+  const int32_t result = mini_presentation_category_native(category, volume);
+  if (!result && category && !strcmp(category, "OptVol_On_the_Field"))
+    mini_soccer_audio_field_gain(volume);
+  return result;
 }
 
 /* Call after changing the ordinary preference or the Mini mode flag. A failed

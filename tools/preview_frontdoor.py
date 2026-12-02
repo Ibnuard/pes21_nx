@@ -144,7 +144,7 @@ static void hub(void) {
 }
 int main(void) {
   initialize_gl();
-  gl.frontdoor_flat_tex=70;gl.team_rating_star_tex=71;gl.frontdoor_panels_tex=76;
+  gl.frontdoor_flat_tex=70;gl.team_rating_star_tex=71;gl.frontdoor_panels_tex=76;gl.mini_story_portraits_tex=77;
   for(uint32_t i=0;i<4;i++)gl.main_menu_portrait_tex[i]=72+i;
   FILE *font=fopen("font.pgm","wb");assert(font);
   fprintf(font,"P5\n%d %d\n255\n",EFOOTBALL_FONT_ATLAS_W,EFOOTBALL_FONT_ATLAS_H);
@@ -160,6 +160,66 @@ int main(void) {
   fd_copy(view.rows[0].label,sizeof(view.rows[0].label),"EXHIBITION");
   fd_copy(view.rows[1].label,sizeof(view.rows[1].label),"2 PLAYER");
   capture("06-exhibition");view.focus=1;capture("07-two-player");
+  view.row_count=3;view.focus=2;
+  fd_copy(view.rows[2].label,sizeof(view.rows[2].label),"MINI SOCCER");
+  capture("06a-mini-soccer");
+  view.page=FD_MINI_MODES;view.focus=0;
+  fd_copy(view.rows[0].label,sizeof(view.rows[0].label),"EXHIBITION");
+  fd_copy(view.rows[1].label,sizeof(view.rows[1].label),"COMPETITION");
+  fd_copy(view.rows[2].label,sizeof(view.rows[2].label),"BECOME FOOTBALLER");
+  view.mini_players_open=1;view.mini_player_count=1;
+  capture("06b-mini-players-one");
+  view.mini_player_count=2;capture("06c-mini-players-two");
+  screen_width=1920;screen_height=1080;capture("06d-mini-players-1080p");
+  screen_width=1280;screen_height=720;
+  fd_copy(view.status,sizeof(view.status),"MINI SOCCER PACKAGE OR NATIVE SETUP UNAVAILABLE");
+  capture("06e-mini-players-unavailable");
+  view.status[0]=0;view.mini_players_pending=1;capture("06f-mini-players-handoff");
+  view.mini_players_open=view.mini_players_pending=0;
+  capture("06g-mini-modes-exhibition");view.focus=1;capture("06h-mini-modes-competition");
+  view.focus=2;capture("06i-mini-modes-footballer");
+  base(FD_MINI_COMPETITION);view.mini_matchday=4;
+  fd_copy(view.sides[0].name,sizeof(view.sides[0].name),"MANCHESTER UNITED");
+  fd_copy(view.sides[1].name,sizeof(view.sides[1].name),"CHELSEA");
+  view.sides[0].badge=FD_BADGE_UNITED;view.sides[1].badge=FD_BADGE_CHELSEA;
+  const char *const clubs[]={"MANCHESTER UNITED","CHELSEA","ARSENAL","LIVERPOOL","ASTON VILLA","BOURNEMOUTH","WOLVERHAMPTON","MANCHESTER CITY","FC BARCELONA","REAL MADRID"};
+  const uint32_t club_badges[]={FD_BADGE_UNITED,FD_BADGE_CHELSEA,FD_BADGE_ARSENAL,FD_BADGE_LIVERPOOL,FD_BADGE_VILLA,FD_BADGE_BOURNEMOUTH,FD_BADGE_WOLVES,FD_BADGE_CITY,FD_BADGE_BARCELONA,FD_BADGE_MADRID};
+  for(uint32_t i=0;i<10u;i++) {
+    fd_copy(view.mini_table[i].label,sizeof(view.mini_table[i].label),clubs[i]);
+    snprintf(view.mini_table[i].value,sizeof(view.mini_table[i].value),"%u",9u-i/2u);
+    view.mini_table[i].badge=club_badges[i];
+    view.mini_table[i].relative=i==0;
+  }
+  capture("06j-mini-competition");view.mini_complete=1;view.mini_matchday=9;
+  capture("06k-mini-competition-complete");
+  base(FD_MINI_STORY);view.story_mix=1.f;
+  view.story=(MiniStoryView){.page=MINI_STORY_CREATE,
+    .player={.name="ARI PRATAMA",.role=MINI_STORY_MIDFIELDER,.face=0,.hair=3,
+      .height=177,.weight=71,.shirt=27},.focus=1};
+  capture("07a-story-create");
+  view.story.page=MINI_STORY_HUB;view.story.focus=0;
+  view.story.club=173u;view.story.opponent=185u;
+  view.story.day=1;view.story.overall=64;view.story.season_goal=25;
+  view.story.season_action=MINI_STORY_PASSES;view.story.quest_action=MINI_STORY_PASSES;
+  view.story.quest_goal=5;view.story.xp=125;capture("07b-story-hub");
+  view.story.page=MINI_STORY_QUESTS;capture("07c-story-quests");
+  view.story.page=MINI_STORY_RECEIPT;view.story.result=(MiniStoryResult){.xp=55,.home_goals=2,.away_goals=1,.quest_won=1};
+  assert(fd_story_experience(&view.story,0.f)==125u);
+  assert(fd_story_experience(&view.story,.5f)==153u);
+  assert(fd_story_experience(&view.story,1.f)==180u);
+  view.story.ready=1;view.story.xp=180;
+  assert(fd_story_experience(&view.story,0.f)==125u);
+  assert(fd_story_experience(&view.story,1.f)==180u);
+  view.story.ready=0;view.story.xp=125;
+  capture("07d-story-result");
+  view.story.training_result=1;view.story.result.xp=10;view.story.result.training_attribute=2;
+  capture("07e-story-training");
+  view.story.page=MINI_STORY_HUB;view.story.promoted=1;view.story.xp=315;
+  capture("07f-story-promotion");
+  view.story.promoted=0;view.story.xp=0;capture("07g-story-zero-exp");
+  selector(1);view.side_count=1;view.mini_soccer=1;
+  fd_copy(view.sides[0].owner,sizeof(view.sides[0].owner),"YOUR CLUB");
+  capture("06l-mini-one-club");
   base(FD_MODES);view.row_count=3;
   fd_copy(view.rows[0].label,sizeof(view.rows[0].label),"CUP");
   fd_copy(view.rows[1].label,sizeof(view.rows[1].label),"LEAGUE");
@@ -301,10 +361,21 @@ def build_driver(source):
         return next(t['badge_slot'] for t in teams if term in t['display_name'])
     names = {'CHELSEA': 'CHELSEA', 'ARSENAL': 'ARSENAL', 'VILLA': 'ASTON VILLA',
              'BOURNEMOUTH': 'BOURNEMOUTH', 'LIVERPOOL': 'LIVERPOOL', 'UNITED': 'MANCHESTER UNITED',
-             'WOLVES': 'WOLVERHAMPTON'}
+             'WOLVES': 'WOLVERHAMPTON', 'CITY': 'MANCHESTER CITY',
+             'BARCELONA': 'FC BARCELONA', 'MADRID': 'REAL MADRID CF'}
     defines = '\n'.join(f'#define FD_BADGE_{key} {badge(term)}u' for key, term in names.items())
     english = next(c for c in catalog['categories'] if c['label'] == 'ENGLISH LEAGUE')
     defines += f"\n#define FD_BADGE_ENGLISH {english['badge_slot']}u\n"
+    defines += '''
+static const char *story_preview_team_name(uint32_t team) {
+  return team==173u ? "MANCHESTER UNITED" : "CHELSEA";
+}
+static uint32_t story_preview_team_badge(uint32_t team) {
+  return team==173u ? FD_BADGE_UNITED : FD_BADGE_CHELSEA;
+}
+#define exhibition_team_catalog_name story_preview_team_name
+#define exhibition_team_catalog_badge story_preview_team_badge
+'''
     return base + '\n' + defines + (ROOT / 'source/frontdoor_overlay.inc').read_text() + '\n' + DRIVER
 
 
@@ -334,6 +405,7 @@ def main():
             assets = shared.textures(temp)
             assets[70] = Image.open(ROOT / 'data/frontdoor_flat_v3.bin').convert('RGBA')
             assets[76] = Image.open(ROOT / 'data/frontdoor_panels_v2.bin').convert('RGBA')
+            assets[77] = Image.open(ROOT / 'data/mini_story_portraits.bin').convert('RGBA')
             # Luminance mask matches the runtime texture, not an edited image.
             header = (ROOT / 'source/team_rating_star.h').read_text()
             coverage = bytes(int(v, 16) for v in re.findall(r'0x([0-9a-fA-F]{2})', header))
@@ -347,6 +419,9 @@ def main():
             html = html.replace('Cup · News carousel direction', 'Flat Matchday · Full flow v3')
             html = html.replace('Cup UI review', 'Main flow UI review').replace('FootballNX / Design review 06', 'FootballNX / Flat Matchday v3')
             links = [('01-title', 'Title'), ('02-main-menu', 'Main Menu'), ('06-exhibition', 'Exhibition'),
+                     ('06b-mini-players-one', 'Mini / 1 Player'), ('06c-mini-players-two', 'Mini / 2 Players'),
+                     ('07a-story-create', 'Create Player'), ('07b-story-hub', 'Story Hub'),
+                     ('07c-story-quests', 'Quests'), ('07e-story-training', 'Training'), ('07f-story-promotion', 'Promotion'),
                      ('09-select-league', 'Select League'), ('10-select-team-home', 'Select Team'),
                      ('12-teams-ready', 'Ready'), ('16-match-hub', 'Match Hub'), ('18-kits-home', 'Kits'), ('20-stadium', 'Stadium'),
                      ('37-half-time-overview', 'Half Time'), ('40-full-time-master-league', 'Full Time')]
@@ -370,7 +445,9 @@ def main():
         motion_output = output / 'motion';motion_output.mkdir(exist_ok=True)
         for path in [*motion_frames, *temp.glob('retarget-*.json'), *temp.glob('pattern-*.json')]:
             shutil.copy2(path, motion_output / path.name)
-        sources = ['source/overlay.c', 'source/frontdoor_overlay.inc', 'source/master_league_overlay.inc', 'data/frontdoor_flat_v3.bin', 'data/frontdoor_panels_v2.bin']
+        sources = ['source/overlay.c', 'source/frontdoor_overlay.inc', 'source/mini_soccer_story_ui.inc',
+                   'source/master_league_overlay.inc', 'data/frontdoor_flat_v3.bin', 'data/frontdoor_panels_v2.bin',
+                   'data/mini_story_portraits.bin']
         (output / 'provenance.json').write_text(json.dumps({
             'description': 'Production C presentation renderer; synthetic state; no game runtime, native lineup or saves',
             'source_sha256': {p: hashlib.sha256((ROOT / p).read_bytes()).hexdigest() for p in sources},

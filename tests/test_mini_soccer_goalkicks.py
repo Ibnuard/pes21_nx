@@ -127,6 +127,24 @@ def test_goal_kick_blocks_keep_real_keeper_and_admission_but_defend_near_midfiel
     assert bytes(s["match"]) == admission
 
 
+@pytest.mark.parametrize("side", [0, 1])
+def test_seven_player_goal_kick_keeps_six_outfield_targets_spaced(adapter, state, side):
+    s = state
+    goal_state(s)
+    s["match"][0x1708 + side * 11 + 3] = b"\1"
+    u32(s["ai"][side], 0x4c00 + 3 * 4, 5)
+    before = snapshot(s["positions"])
+    admission = bytes(s["match"])
+    assert adapter.mini_setpiece_goalkick_targets(s["match"], s["ai"][side], s["field"],
+        side, 7, s["positions"]) == 1
+    after = snapshot(s["positions"])
+    outfield = (0, 2, 3, 4, 6, 9)
+    assert all(after[i] != before[i] for i in outfield)
+    assert all(after[i] == before[i] for i in (1, 5, 7, 8, 10))
+    assert min(math.dist(after[a], after[b]) for a in outfield for b in outfield if a < b) > 8
+    assert bytes(s["match"]) == admission
+
+
 def test_initial_and_running_goal_kick_destinations_match_and_call_original(adapter, state):
     s = state
     goal_state(s)

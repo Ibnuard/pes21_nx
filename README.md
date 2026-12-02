@@ -34,6 +34,8 @@ The NRO metadata and in-game Credits use the same version.
 For user-supplied menu music, the [Windows Playlist Converter](docs/PLAYLIST_CONVERTER.md)
 converts supported audio/video files into validated MP3 without changing the
 original files. Copy its outputs into `switch/pes21_nx/playlist/`.
+The [browser converter](tools/playlist-web/README.md) offers the same MP3
+profile with local processing and ZIP downloads, without an upload backend.
 
 This build expands the port from a small Exhibition proof of concept into a
 more complete offline match flow:
@@ -99,6 +101,33 @@ The optional [Mini Soccer experiment](docs/MINI_SOCCER_ARENA_V130.md) uses its
 own arena package and matched metadata; it is separate from a standard runtime
 installation. Its v130 scenery uses a running track and distant textured city
 backdrop, keeping the area near the court clear for native cameras.
+The [v132 Game Plan update](docs/MINI_SOCCER_GAMEPLAN_V132.md) uses seven
+players per side, supports VS COM and local two-player setup, and disables
+offside only in Mini Soccer. Its paired editor reuses the existing controls
+and portraits, with Tactic replacing Preset.
+The [v140 secondary marking update](docs/COM_DEFENCE_V140.md) uses native
+MARK_HARD for bounded, unique forward-marking pairs at higher difficulty,
+while retaining a goal-side cover player and native recovery geometry.
+The retained [v139 COM pressure fix](docs/COM_DEFENCE_V139.md) nominates the closest
+eligible outfield player, including forwards and midfielders, even when the
+carrier has no existing marker. It retains native selection gates, the copied
+AI data contract and the verified FL26 cover adaptation across local one-player
+modes. Native movement, tackling and difficulty remain in the engine; this is
+not a complete PC AI replacement.
+The Mini Soccer tile opens three submodes: Exhibition, Competition and Become
+Footballer. Exhibition offers the [Number of Player popup](docs/MINI_SOCCER_PLAYER_COUNT_V133.md)
+for one or two local players. [Competition](docs/MINI_SOCCER_COMPETITION_V136.md)
+draws nine different opponents for a ten-club table. [Become Footballer](docs/MINI_SOCCER_FOOTBALLER_V136.md) uses
+one selected club, a random outfield player, native fixed-player control and
+the native Player camera; the remaining actors use native COM control.
+Competition autosaves the season. On the Become Footballer tile, X opens the
+[Story Preview](docs/MINI_SOCCER_STORY_V142.md) and Y opens the optional
+native bench test. A opens the experimental single match.
+The [v135 admission fix](docs/MINI_SOCCER_ADMISSION_V135.md) composes the shared
+weather/fixture hook and opens native Change Grip/Order on each P2 entry.
+The [v134 court audio](docs/MINI_SOCCER_COURT_AUDIO_V134.md) adds sparse generated
+player calls over the existing ball SFX, with a single predecoded PCM voice,
+pause/replay gating and the native field-volume preference.
 
 ## How to install
 

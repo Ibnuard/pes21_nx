@@ -7,6 +7,7 @@
 static int armed = 1, active = 1, two_player;
 static unsigned char global[0x5000], match_info[0x2000], cursors[24 * 0xa0];
 static unsigned char home[0xc000], away[0xc000], foreign[0xc000], player_data[0x20];
+static unsigned char write_home[0xc000], write_away[0xc000], owners[2][0x40];
 static void *live_home = home, *live_away = away;
 static unsigned main_calls, action_calls, cpu_calls, messages;
 static int expected_cpu = 1;
@@ -59,12 +60,19 @@ static void setup(void) {
   for (unsigned i = 0; i < 11; ++i) away[0x4c00 + i * 4] = 2;
   word(away, 0xa294, 600);
   live_home = home; live_away = away;
+  memset(owners, 0, sizeof(owners));
+  for (unsigned side = 0; side < 2; ++side) {
+    word(owners[side], 0, 1);
+    pointer(owners[side], 8, side ? away : home);
+    pointer(owners[side], 0x18, side ? write_away : write_home);
+    pointer(global, 0x2a70 + side * 0x50, owners[side]);
+  }
   com_defence_registry = registry; com_defence_get_team_ai = team;
   com_defence_get_cursor = lookup; com_defence_change_cpu = change;
   com_defence_player_main_original = main_native;
   com_defence_action_original = action_native;
   com_defence_installed = 1; com_defence_prepare_match();
-  com_defence_team_ai[0] = home; com_defence_team_ai[1] = away;
+  com_defence_team_ai[0] = write_home; com_defence_team_ai[1] = write_away;
   com_defence_delay_callers[0] = 0x6711c24;
   com_defence_delay_callers[1] = 0x6711dd4;
 }

@@ -32,7 +32,8 @@ static GameplanPreset local_rematch_plan[2];
 static void *live_gameplan_window;
 static int fail_side=-1, mutations, backup_ok=1, prepared=1, backup_live, rollbacks;
 static uint32_t local_rematch_valid,local_rematch_session=1,local_rematch_two_player;
-static uint32_t cup,league,career;
+static uint32_t cup,league,career,mini;
+static int competition_frontend_mini_match_active(void){return mini;}
 static int competition_frontend_cup_match_active(void){return cup;}
 static int competition_frontend_league_match_active(void){return league;}
 static int ml_frontend_match_active(void){return career;}
@@ -123,8 +124,10 @@ int main(void){
   backup_ok=1;GameplanPreset bad=initial[0];bad.players[0].player_id[0]=240;
   assert(!prematch_gameplan_restore(0,&bad) && mutations==old);
   assert(!prematch_gameplan_restore(2,&initial[0]) && !prematch_gameplan_snapshot(2,&bad));
-  for(unsigned mode=0;mode<3;mode++){
-    cup=mode==0;league=mode==1;career=mode==2;local_rematch_capture();assert(!local_rematch_valid);
+  for(unsigned mode=0;mode<4;mode++){
+    cup=mode==0;league=mode==1;career=mode==2;mini=mode==3;
+    const int before_capture=mutations;
+    local_rematch_capture();assert(!local_rematch_valid && mutations==before_capture);
   }
   return 0;
 }

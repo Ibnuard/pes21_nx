@@ -17,6 +17,7 @@
 #include "competition_seed.h"
 #include "menu_axis_navigation.h"
 #include "mini_soccer.h"
+#include "manager_club_picker.h"
 
 #define COMPETITION_MAX_PLAYER_SLOTS 8u
 #define COMPETITION_SAVE_SLOT_COUNT 3u
@@ -25,6 +26,7 @@
 #define COMPETITION_BUTTON_Y (1u << 2)
 #define COMPETITION_BUTTON_X (1u << 3)
 #define COMPETITION_BUTTON_L (1u << 4)
+#define COMPETITION_BUTTON_ZL (1u << 5)
 #define COMPETITION_BUTTON_R (1u << 7)
 #define COMPETITION_BUTTON_UP (1u << 10)
 #define COMPETITION_BUTTON_DOWN (1u << 11)
@@ -42,6 +44,28 @@ static uint32_t frontend_axis_repeat;
 static int32_t frontend_sample_x,frontend_sample_y;
 static NxMenuAxisRepeat frontend_axis;
 static uint32_t frontend_closing;
+static uint32_t mini_players_open, mini_player_count = 1u, mini_players_pending;
+static uint32_t mini_picker_kind, mini_selected_team;
+static MiniSoccerCompetition mini_competition;
+static MiniSoccerCompetition mini_competition_draft;
+static MiniStory mini_story, mini_story_draft;
+static MiniStoryPlayer mini_story_player;
+static MiniStoryFixture mini_story_fixture_pending;
+static MiniStoryResult mini_story_receipt;
+static MiniStoryPage mini_story_page;
+static uint32_t mini_story_club;
+static uint8_t mini_story_ready, mini_story_preview, mini_story_info;
+static uint8_t mini_story_model_preview;
+static uint8_t mini_story_bench_test;
+static uint8_t mini_story_active, mini_story_pending, mini_story_receipt_pending;
+static uint8_t mini_story_receipt_training;
+static uint8_t mini_story_shirts[100];
+static uint8_t mini_competition_save_failed, mini_story_save_failed;
+
+static uint32_t competition_mini_club_pool(uint32_t pool[EXHIBITION_TEAM_CATALOG_COUNT]);
+static void competition_mini_open_picker(uint32_t kind);
+static void competition_story_open(int preview);
+static void competition_story_pad(uint32_t pressed);
 static uint32_t cup_save_pending, league_save_pending;
 static uint32_t cup_shootout_winner, league_shootout_winner;
 static uint32_t league_tiebreak;
@@ -333,6 +357,7 @@ static int competition_league_is_custom(void) {
 static const Fl26CupCatalogEntry *competition_cup_entry(void);
 
 static int competition_picker_unrestricted(void) {
+  if (mini_picker_kind) return 1;
   return frontend_state == COMPETITION_FRONTEND_LEAGUE_HUB
       ? competition_league_is_custom() : competition_cup_is_custom();
 }
@@ -393,6 +418,7 @@ static int competition_cup_opening_all_players_play(
 static void competition_set_state(CompetitionFrontendState state,
                                   uint32_t focus) {
   frontend_confirm_kind = COMPETITION_CONFIRM_NONE;
+  mini_players_open = mini_players_pending = 0u;
   frontend_state = state;
   frontend_focus = focus;
   if (state == COMPETITION_FRONTEND_CUP_BRACKET) {
@@ -422,6 +448,13 @@ static uint32_t competition_item_count_for_state(void) {
   switch (frontend_state) {
     case COMPETITION_FRONTEND_MATCH_MODE:
       return PES_MINI_SOCCER_EXPERIMENT ? 3u : 2u;
+    case COMPETITION_FRONTEND_MINI_MODES:
+      return PES_MINI_SOCCER_EXPERIMENT ? 3u : 0u;
+    case COMPETITION_FRONTEND_MINI_COMPETITION:
+      return 1u;
+    case COMPETITION_FRONTEND_MINI_STORY:
+      return mini_story_page == MINI_STORY_CREATE ? 7u :
+          mini_story_page == MINI_STORY_HUB ? 3u : 1u;
     case COMPETITION_FRONTEND_MODES:
       return 3;
     case COMPETITION_FRONTEND_CUP_LANDING:
@@ -454,6 +487,7 @@ static uint32_t competition_item_count_for_state(void) {
 }
 
 static int competition_team_is_allowed(uint32_t team_id) {
+  if (mini_picker_kind) return manager_club_team_allowed(team_id);
   if (!exhibition_team_catalog_find(team_id))
     return 0;
   if (competition_picker_unrestricted())
@@ -468,7 +502,7 @@ static int competition_team_is_allowed(uint32_t team_id) {
 
 static uint32_t competition_cup_picker_count(void) {
   if (cup_team_picker_phase == 1)
-    return competition_picker_unrestricted()
+    return mini_picker_kind ? manager_club_category_count() : competition_picker_unrestricted()
         ? EXHIBITION_TEAM_CATEGORY_COUNT : 1u;
   if (cup_team_picker_phase == 2 && !competition_picker_unrestricted())
     {
@@ -677,6 +711,16 @@ static void competition_back(void) {
     case COMPETITION_FRONTEND_MATCH_MODE:
     case COMPETITION_FRONTEND_MODES:
       competition_frontend_close();
+      return;
+    case COMPETITION_FRONTEND_MINI_MODES:
+      mini_picker_kind = cup_team_picker_active = 0u;
+      competition_set_state(COMPETITION_FRONTEND_MATCH_MODE, 2u);
+      return;
+    case COMPETITION_FRONTEND_MINI_COMPETITION:
+      competition_set_state(COMPETITION_FRONTEND_MINI_MODES, 1u);
+      return;
+    case COMPETITION_FRONTEND_MINI_STORY:
+      competition_set_state(COMPETITION_FRONTEND_MINI_MODES, 2u);
       return;
     case COMPETITION_FRONTEND_CUP_LANDING:
       competition_set_state(COMPETITION_FRONTEND_MODES, 0);
@@ -1254,11 +1298,13 @@ static void competition_focus_cup_slot(uint32_t slot) {
 static void competition_confirm(void) {
   switch (frontend_state) {
     case COMPETITION_FRONTEND_MATCH_MODE:
+      if (PES_MINI_SOCCER_EXPERIMENT && frontend_focus == 2u) {
+        competition_set_state(COMPETITION_FRONTEND_MINI_MODES, 0u);
+        return;
+      }
       frontend_pending_action = frontend_focus == 0
                                     ? COMPETITION_ACTION_EXHIBITION
-                                    : frontend_focus == 1u
-                                        ? COMPETITION_ACTION_TWO_PLAYER
-                                        : COMPETITION_ACTION_MINI_SOCCER;
+                                    : COMPETITION_ACTION_TWO_PLAYER;
       /* Keep the action latched until ue4_hooks consumes it, but leave the
        * Match submenu alive while the synchronous controller applet opens.
        * The bridge closes this page only after the native selector is ready;
@@ -1266,6 +1312,27 @@ static void competition_confirm(void) {
       frontend_closing = 0;
       frontend_controller_gate_request = 0;
       competition_clear_status();
+      return;
+    case COMPETITION_FRONTEND_MINI_MODES:
+      if (frontend_focus == 0u) {
+        mini_players_open = 1u;
+        mini_player_count = 1u;
+        mini_players_pending = 0u;
+      } else if (frontend_focus == 2u) {
+        competition_story_open(0);
+        return;
+      } else if (mini_competition.valid || mini_competition_load(&mini_competition)) {
+        competition_set_state(COMPETITION_FRONTEND_MINI_COMPETITION, 0u);
+      } else {
+        competition_mini_open_picker(1u);
+      }
+      competition_clear_status();
+      return;
+    case COMPETITION_FRONTEND_MINI_COMPETITION:
+      if (mini_soccer_competition_complete(&mini_competition)) {
+        competition_set_state(COMPETITION_FRONTEND_MINI_MODES, 1u);
+        competition_mini_open_picker(1u);
+      } else frontend_pending_action = COMPETITION_ACTION_MINI_COMPETITION;
       return;
     case COMPETITION_FRONTEND_MODES:
       if (frontend_focus == 0) {
@@ -1537,22 +1604,395 @@ void competition_frontend_open_match_mode(void) {
   frontend_skip_input_tick = 1;
 }
 
+int competition_frontend_mini_players_open(void) {
+  return frontend_state == COMPETITION_FRONTEND_MINI_MODES && mini_players_open;
+}
+void competition_frontend_open_mini_modes(uint32_t focus) {
+  competition_set_state(COMPETITION_FRONTEND_MINI_MODES, focus < 3u ? focus : 0u);
+  frontend_closing = 0u;
+  frontend_skip_input_tick = 1u;
+}
+void competition_frontend_reselect_mini_footballer(void) {
+  competition_frontend_open_mini_modes(2u);
+  competition_confirm();
+}
+uint32_t competition_frontend_mini_player_count(void) { return mini_player_count; }
+int competition_frontend_mini_players_pending(void) { return mini_players_pending != 0u; }
+
+int competition_frontend_mini_team_picker(void) { return mini_picker_kind != 0u; }
+int competition_frontend_mini_footballer_picker(void) { return mini_picker_kind == 2u; }
+uint32_t competition_frontend_mini_selected_team(void) { return mini_selected_team; }
+
+static uint32_t competition_mini_club_pool(uint32_t pool[EXHIBITION_TEAM_CATALOG_COUNT]) {
+  uint32_t count = 0u;
+  for (uint32_t i = 0; i < EXHIBITION_TEAM_CATALOG_COUNT; ++i) {
+    const uint32_t team = exhibition_team_catalog[i].team_id;
+    if (manager_club_team_allowed(team)) pool[count++] = team;
+  }
+  return count;
+}
+
+static void competition_mini_open_picker(uint32_t kind) {
+  mini_picker_kind = kind;
+  cup_team_picker_active = 1u;
+  cup_team_picker_phase = 1u;
+  cup_team_picker_category = cup_team_picker_focus = cup_team_picker_scroll = 0u;
+}
+
+static void competition_story_page(MiniStoryPage page, unsigned focus) {
+  competition_set_state(COMPETITION_FRONTEND_MINI_STORY, focus);
+  mini_story_page = page;
+  mini_story_info = 0u;
+}
+
+static void competition_story_open(int preview) {
+  mini_story_preview = preview != 0;
+  if (!preview && (mini_story.season.valid || mini_story_load(&mini_story))) {
+    competition_story_page(mini_soccer_competition_complete(&mini_story.season)
+        ? MINI_STORY_RECAP : MINI_STORY_HUB, 0u);
+    return;
+  }
+  mini_story_player_defaults(&mini_story_player);
+  mini_story_club = 0u;
+  competition_story_page(MINI_STORY_CREATE, 0u);
+  if (!preview && mini_story_save_exists())
+    competition_set_status("STORY SAVE UNAVAILABLE - CREATE A PLAYER TO START AGAIN");
+}
+
+void competition_frontend_story_set_ready(int ready) {
+  mini_story_ready = ready != 0;
+}
+
+void competition_frontend_story_set_bench_test(int ready) {
+  mini_story_bench_test = ready != 0;
+}
+
+int competition_frontend_story_bench_test_available(void) { return mini_story_bench_test != 0u; }
+
+void competition_frontend_story_name_result(const char *text) {
+  if (frontend_state != COMPETITION_FRONTEND_MINI_STORY || mini_story_page != MINI_STORY_CREATE || !text)
+    return;
+  MiniStoryPlayer updated = mini_story_player;
+  snprintf(updated.name, sizeof(updated.name), "%s", text);
+  if (mini_story_player_valid(&updated)) {
+    mini_story_player = updated;
+    competition_clear_status();
+  } else competition_set_status("ENTER A PLAYER NAME");
+}
+
+static uint8_t competition_story_adjust(unsigned value, unsigned low, unsigned high, int direction) {
+  if (direction < 0) return value <= low ? high : value - 1u;
+  return value >= high ? low : value + 1u;
+}
+
+static void competition_story_choose_shirt(int direction) {
+  do mini_story_player.shirt = competition_story_adjust(mini_story_player.shirt, 1u, 99u, direction);
+  while (mini_story_shirts[mini_story_player.shirt]);
+}
+
+static void competition_story_begin(void) {
+  uint32_t pool[EXHIBITION_TEAM_CATALOG_COUNT];
+  const uint32_t count = competition_mini_club_pool(pool);
+  if (!mini_story_begin(&mini_story_draft, &mini_story_player, mini_story_club, pool, count,
+      competition_new_seed(mini_story_club))) {
+    competition_set_status("STORY COULD NOT START");
+    return;
+  }
+  if (!mini_story_preview && !mini_story_save(&mini_story_draft)) {
+    competition_set_status("STORY SAVE FAILED - TRY AGAIN");
+    return;
+  }
+  if (!mini_story_preview) mini_story = mini_story_draft;
+  competition_story_page(MINI_STORY_HUB, 0u);
+}
+
+static const MiniStory *competition_story_current(void) {
+  return mini_story_preview ? &mini_story_draft : &mini_story;
+}
+
+static void competition_story_play(MiniStoryMatchKind kind) {
+  if (!mini_story_preview && !mini_story_ready) {
+    competition_set_status("STORY MATCHES ARE UNAVAILABLE IN THIS BUILD");
+    return;
+  }
+  const MiniStory *story = competition_story_current();
+  if (!mini_story_fixture(story, kind, &mini_story_fixture_pending)) {
+    competition_set_status("TRAINING COMPLETE FOR THIS MATCHDAY");
+    return;
+  }
+  if (mini_story_preview) {
+    mini_story_receipt = (MiniStoryResult){.xp = kind == MINI_STORY_TRAINING ? 10u : 55u,
+        .home_goals = 2u, .away_goals = 1u, .entry_minute = 73u, .quest_won = 1u,
+        .training_attribute = 2u, .finished = 1u};
+    mini_story_receipt_training = kind == MINI_STORY_TRAINING;
+    competition_story_page(MINI_STORY_RECEIPT, 0u);
+    return;
+  }
+  mini_story_pending = 1u;
+  frontend_pending_action = COMPETITION_ACTION_MINI_STORY_MATCH;
+}
+
+static void competition_story_pad(uint32_t pressed) {
+  if (mini_story_pending) return;
+  if ((pressed & COMPETITION_BUTTON_ZL) && mini_story_page != MINI_STORY_CREATE) {
+    mini_story_info = !mini_story_info;
+    return;
+  }
+  if (mini_story_info) {
+    if (pressed & (COMPETITION_BUTTON_A | COMPETITION_BUTTON_B)) mini_story_info = 0u;
+    return;
+  }
+  if (!mini_story_preview && mini_story.xp >= MINI_STORY_STARTER_XP && !mini_story.promotion_seen &&
+      (mini_story_page == MINI_STORY_HUB || mini_story_page == MINI_STORY_RECAP)) {
+    if (pressed & (COMPETITION_BUTTON_A | COMPETITION_BUTTON_B)) {
+      mini_story_draft = mini_story;
+      mini_story_draft.promotion_seen = 1u;
+      if (mini_story_save(&mini_story_draft)) mini_story = mini_story_draft;
+      else competition_set_status("STORY SAVE FAILED - TRY AGAIN");
+    }
+    return;
+  }
+  if (pressed & COMPETITION_BUTTON_B) {
+    if (mini_story_page == MINI_STORY_SHIRT) {
+      competition_story_page(MINI_STORY_CREATE, 6u);
+      competition_mini_open_picker(3u);
+    } else if (mini_story_page == MINI_STORY_QUESTS || mini_story_page == MINI_STORY_RECEIPT) {
+      competition_story_page(mini_soccer_competition_complete(&competition_story_current()->season)
+          ? MINI_STORY_RECAP : MINI_STORY_HUB, 0u);
+    } else competition_back();
+    return;
+  }
+  if ((pressed & COMPETITION_BUTTON_R) && mini_story_model_preview &&
+      (mini_story_page == MINI_STORY_SHIRT || mini_story_page == MINI_STORY_HUB)) {
+    frontend_pending_action = COMPETITION_ACTION_MINI_STORY_MODEL;
+    return;
+  }
+  const int up = (pressed & COMPETITION_BUTTON_UP) != 0u;
+  const int down = (pressed & COMPETITION_BUTTON_DOWN) != 0u;
+  const int left = (pressed & COMPETITION_BUTTON_LEFT) != 0u;
+  const int right = (pressed & COMPETITION_BUTTON_RIGHT) != 0u;
+  if (mini_story_page == MINI_STORY_CREATE && !cup_team_picker_active) {
+    if (up != down) {
+      frontend_focus = competition_story_adjust(frontend_focus, 0u, 6u, up ? -1 : 1);
+      return;
+    }
+    if (left != right) {
+      const int direction = left ? -1 : 1;
+      switch (frontend_focus) {
+        case 1: mini_story_player.face = competition_story_adjust(mini_story_player.face,
+            0u, MINI_STORY_FACE_COUNT - 1u, direction); break;
+        case 2: mini_story_player.hair = competition_story_adjust(mini_story_player.hair,
+            0u, MINI_STORY_HAIR_COUNT - 1u, direction); break;
+        case 3: mini_story_player.role = competition_story_adjust(mini_story_player.role,
+            0u, MINI_STORY_ROLE_COUNT - 1u, direction); break;
+        case 4: mini_story_player.height = competition_story_adjust(mini_story_player.height, 150u, 205u, direction); break;
+        case 5: mini_story_player.weight = competition_story_adjust(mini_story_player.weight, 45u, 110u, direction); break;
+      }
+      return;
+    }
+    if (pressed & COMPETITION_BUTTON_A) {
+      if (!frontend_focus) frontend_pending_action = COMPETITION_ACTION_MINI_STORY_NAME;
+      else if (frontend_focus == 6u) {
+        if (mini_story_player_valid(&mini_story_player)) competition_mini_open_picker(3u);
+        else competition_set_status("ENTER A PLAYER NAME FIRST");
+      } else frontend_focus++;
+    }
+    return;
+  }
+  if (mini_story_page == MINI_STORY_SHIRT) {
+    if (left != right) competition_story_choose_shirt(left ? -1 : 1);
+    else if (pressed & COMPETITION_BUTTON_A) competition_story_begin();
+    return;
+  }
+  if (mini_story_page == MINI_STORY_HUB) {
+    if (left != right || up != down) {
+      frontend_focus = competition_story_adjust(frontend_focus, 0u, 2u, left || up ? -1 : 1);
+      return;
+    }
+    if (pressed & COMPETITION_BUTTON_A) {
+      if (frontend_focus == 2u) competition_story_page(MINI_STORY_QUESTS, 0u);
+      else competition_story_play(frontend_focus == 1u ? MINI_STORY_TRAINING : MINI_STORY_LEAGUE);
+    }
+  } else if ((pressed & COMPETITION_BUTTON_A) && mini_story_page == MINI_STORY_RECEIPT) {
+    competition_story_page(mini_soccer_competition_complete(&competition_story_current()->season)
+        ? MINI_STORY_RECAP : MINI_STORY_HUB, 0u);
+  }
+}
+
+void competition_frontend_story_view(MiniStoryView *view) {
+  *view = (MiniStoryView){.page = mini_story_page, .player = mini_story_player,
+      .focus = frontend_focus, .info = mini_story_info, .ready = !mini_story_preview && mini_story_ready,
+      .club = mini_story_club, .model_preview = mini_story_model_preview};
+  if (mini_story_page <= MINI_STORY_SHIRT) return;
+  const MiniStory *story = competition_story_current();
+  MiniStoryFixture next;
+  view->player = story->player;
+  view->club = story->season.selected_team;
+  view->overall = mini_story_overall(story);
+  view->xp = story->xp;
+  view->promoted = !mini_story_preview && story->xp >= MINI_STORY_STARTER_XP && !story->promotion_seen;
+  view->day = story->season.league.active_matchday + 1u;
+  if (mini_story_fixture(story, MINI_STORY_LEAGUE, &next)) {
+    view->opponent = next.away;
+    view->training_done = story->training_results[next.day].finished;
+  }
+  view->quest_action = mini_story_match_quest(story, &view->quest_goal);
+  view->season_action = mini_story_season_quest(story, &view->season_goal);
+  view->season_count = mini_story_season_progress(story);
+  uint8_t ranked[LEAGUE_MAX_TEAMS];
+  league_tournament_ranked_slots(&story->season.league, ranked);
+  for (unsigned i = 0u; i < MINI_SOCCER_COMPETITION_TEAMS; ++i)
+    if (story->season.league.standings[ranked[i]].team == view->club) view->place = i + 1u;
+  for (unsigned day = 0u; day < MINI_SOCCER_COMPETITION_MATCHES; ++day) {
+    const MiniStoryResult *result = &story->league_results[day];
+    if (!result->finished) continue;
+    view->goals += result->actions[MINI_STORY_GOALS];
+    view->minutes += result->entry_minute < 90u ? 90u - result->entry_minute : 0u;
+  }
+  if (mini_story_page == MINI_STORY_RECEIPT) {
+    view->result = mini_story_receipt;
+    view->training_result = mini_story_receipt_training;
+    view->quest_count = mini_story_receipt.actions[view->quest_action];
+  }
+}
+
+void competition_frontend_story_set_model_preview(int ready) {
+  mini_story_model_preview = ready != 0;
+}
+
+void competition_frontend_story_notice(const char *message) {
+  if (frontend_state == COMPETITION_FRONTEND_MINI_STORY)
+    competition_set_status(message);
+}
+
+int competition_frontend_story_fixture(MiniStoryFixture *fixture, MiniStoryPlayer *player,
+    uint8_t attributes[3]) {
+  if (!mini_story_pending && !mini_story_active) return 0;
+  if (fixture) *fixture = mini_story_fixture_pending;
+  if (player) *player = mini_story.player;
+  if (attributes) memcpy(attributes, mini_story.attributes, 3u);
+  return 1;
+}
+
+void competition_frontend_story_handoff_result(int opened) {
+  mini_story_pending = 0u;
+  mini_story_active = opened != 0;
+  mini_story_receipt_pending = 0u;
+  mini_story_save_failed = 0u;
+  if (opened) competition_frontend_finish_close();
+  else competition_frontend_match_action_failed("STORY MATCH COULD NOT START");
+}
+
+int competition_frontend_story_active(void) { return mini_story_active != 0u; }
+
+int competition_frontend_story_result(uint32_t home, uint32_t away,
+    unsigned home_goals, unsigned away_goals, unsigned entry,
+    const uint16_t actions[MINI_STORY_ACTION_COUNT]) {
+  if (!mini_story_active || mini_story_receipt_pending ||
+      home != mini_story_fixture_pending.home || away != mini_story_fixture_pending.away) return 0;
+  mini_story_draft = mini_story;
+  if (!mini_story_finish(&mini_story_draft, &mini_story_fixture_pending, home_goals, away_goals, entry, actions))
+    return 0;
+  if (!mini_story_save(&mini_story_draft)) {
+    mini_story_save_failed = 1u;
+    return 0;
+  }
+  mini_story_save_failed = 0u;
+  mini_story = mini_story_draft;
+  const unsigned day = mini_story_fixture_pending.day;
+  mini_story_receipt_training = mini_story_fixture_pending.kind == MINI_STORY_TRAINING;
+  mini_story_receipt = mini_story_receipt_training ? mini_story.training_results[day] : mini_story.league_results[day];
+  mini_story_receipt_pending = 1u;
+  return 1;
+}
+
+uint32_t competition_frontend_mini_random_opponent(uint32_t team) {
+  uint32_t pool[EXHIBITION_TEAM_CATALOG_COUNT];
+  const uint32_t count = competition_mini_club_pool(pool);
+  if (count < 2u) return 0u;
+  const uint32_t start = competition_new_seed(team) % count;
+  for (uint32_t i = 0; i < count; ++i)
+    if (pool[(start + i) % count] != team) return pool[(start + i) % count];
+  return 0u;
+}
+
+const MiniSoccerCompetition *competition_frontend_mini_competition(void) {
+  return mini_competition.valid ? &mini_competition : NULL;
+}
+
+int competition_frontend_mini_match_teams(uint32_t *home, uint32_t *away) {
+  MiniSoccerCompetitionFixture next;
+  uint32_t h, a;
+  if (mini_soccer_competition_match_active(&mini_competition)) {
+    if (!mini_soccer_competition_match_fixture(&mini_competition, &next)) return 0;
+    h = next.home; a = next.away;
+  } else {
+    if (!mini_soccer_competition_next_fixture(&mini_competition, &next)) return 0;
+    h = next.home; a = next.away;
+  }
+  /* The existing native exhibition controller owns HOME. Schedule scoring
+   * normalizes this swap through immutable team identities at commit time. */
+  if (home) *home = mini_competition.selected_team;
+  if (away) *away = h == mini_competition.selected_team ? a : h;
+  return 1;
+}
+int competition_frontend_mini_match_active(void) {
+  return mini_soccer_competition_match_active(&mini_competition);
+}
+void competition_frontend_mini_handoff_result(int opened) {
+  mini_competition_save_failed = 0u;
+  if (opened && mini_soccer_competition_handoff_result(&mini_competition, 1))
+    competition_frontend_finish_close();
+  else competition_set_status("MATCH COULD NOT START - PLEASE RETRY");
+}
+void competition_frontend_mini_match_result(uint32_t home, uint32_t away,
+    uint32_t home_goals, uint32_t away_goals) {
+  if (!mini_competition.match_active || mini_competition.result_received) return;
+  mini_competition_draft = mini_competition;
+  if (!mini_soccer_competition_record_result(&mini_competition_draft, home, away, home_goals, away_goals)) return;
+  mini_competition_save_failed = !mini_competition_save(&mini_competition_draft);
+  if (!mini_competition_save_failed) mini_competition = mini_competition_draft;
+}
+void competition_frontend_mini_restore_after_match(void) {
+  if (mini_story_active) {
+    mini_story_active = 0u;
+    competition_story_page(mini_story_receipt_pending ? MINI_STORY_RECEIPT : MINI_STORY_HUB, 0u);
+    frontend_skip_input_tick = 1u;
+    if (mini_story_save_failed) competition_set_status("STORY SAVE FAILED - FIXTURE STILL PENDING");
+    else if (!mini_story_receipt_pending) competition_set_status("FIXTURE STILL PENDING");
+    return;
+  }
+  if (!competition_frontend_mini_match_active()) return;
+  const int finished = mini_soccer_competition_return_from_match(&mini_competition);
+  competition_set_state(COMPETITION_FRONTEND_MINI_COMPETITION, 0u);
+  frontend_skip_input_tick = 1u;
+  if (mini_competition_save_failed) competition_set_status("SAVE FAILED - FIXTURE STILL PENDING");
+  else if (!finished) competition_set_status("MATCH NOT FINISHED - FIXTURE STILL PENDING");
+}
+
 void competition_frontend_match_action_result(int opened) {
   if (opened) {
     competition_frontend_finish_close();
     return;
   }
-  /* The controller applet can be cancelled. Keep the submenu alive and put
-   * focus back on 2 Player instead of falling through to the four-tile host. */
-  competition_set_state(COMPETITION_FRONTEND_MATCH_MODE, 1);
+  /* Controller-applet cancellation restores the count picker, not a different
+   * Match tile. Preserve the selected count so A can retry connecting P2. */
+  const uint32_t restore_mini = competition_frontend_mini_players_open();
+  const int mini = frontend_state == COMPETITION_FRONTEND_MINI_MODES;
+  competition_set_state(mini ? COMPETITION_FRONTEND_MINI_MODES : COMPETITION_FRONTEND_MATCH_MODE,
+      mini ? frontend_focus : 1u);
+  mini_players_open = restore_mini;
   frontend_closing = 0;
   frontend_skip_input_tick = 1;
 }
 
 void competition_frontend_match_action_failed(const char *message) {
-  const uint32_t focus = frontend_state == COMPETITION_FRONTEND_MATCH_MODE
-      ? frontend_focus : 0u;
-  competition_set_state(COMPETITION_FRONTEND_MATCH_MODE, focus);
+  const uint32_t restore_mini = competition_frontend_mini_players_open();
+  const CompetitionFrontendState state = frontend_state == COMPETITION_FRONTEND_MINI_MODES ||
+      frontend_state == COMPETITION_FRONTEND_MINI_COMPETITION || frontend_state == COMPETITION_FRONTEND_MINI_STORY
+      ? frontend_state : COMPETITION_FRONTEND_MATCH_MODE;
+  competition_set_state(state, frontend_focus);
+  mini_players_open = restore_mini;
   frontend_closing = 0;
   frontend_skip_input_tick = 1;
   competition_set_status(message);
@@ -1580,6 +2020,9 @@ void competition_frontend_open_manager_dev(void) {
 void competition_frontend_close(void) {
   if(frontend_state==COMPETITION_FRONTEND_MANAGER_DUMMY)manager_client_close();
   frontend_confirm_kind = COMPETITION_CONFIRM_NONE;
+  mini_players_open = mini_players_pending = 0u;
+  mini_picker_kind = cup_team_picker_active = 0u;
+  frontend_pending_action = COMPETITION_ACTION_NONE;
   if (frontend_state != COMPETITION_FRONTEND_NONE)
     frontend_closing = 1;
   frontend_state = COMPETITION_FRONTEND_NONE;
@@ -1595,6 +2038,9 @@ void competition_frontend_close(void) {
 void competition_frontend_finish_close(void) {
   if(frontend_state==COMPETITION_FRONTEND_MANAGER_DUMMY)manager_client_close();
   frontend_confirm_kind = COMPETITION_CONFIRM_NONE;
+  mini_players_open = mini_players_pending = 0u;
+  mini_picker_kind = cup_team_picker_active = 0u;
+  frontend_pending_action = COMPETITION_ACTION_NONE;
   frontend_closing = 0;
   frontend_state = COMPETITION_FRONTEND_NONE;
   frontend_focus = 0;
@@ -1631,6 +2077,9 @@ const char *competition_frontend_title(void) {
   switch (frontend_state) {
     case COMPETITION_FRONTEND_MATCH_MODE:
       return "SELECT MATCH MODE";
+    case COMPETITION_FRONTEND_MINI_MODES:
+    case COMPETITION_FRONTEND_MINI_COMPETITION:
+      return "MINI SOCCER";
     case COMPETITION_FRONTEND_MODES:
       return "SELECT MODES";
     case COMPETITION_FRONTEND_CUP_LANDING:
@@ -1664,6 +2113,10 @@ const char *competition_frontend_subtitle(void) {
   switch (frontend_state) {
     case COMPETITION_FRONTEND_MATCH_MODE:
       return "LOCAL MATCH";
+    case COMPETITION_FRONTEND_MINI_MODES:
+      return "CHOOSE HOW YOU PLAY";
+    case COMPETITION_FRONTEND_MINI_COMPETITION:
+      return "COMPETITION";
     case COMPETITION_FRONTEND_MODES:
       return "COMPETITION MODES";
     case COMPETITION_FRONTEND_CUP_LANDING:
@@ -1698,7 +2151,9 @@ const char *competition_frontend_subtitle(void) {
 
 const char *competition_frontend_item_label(uint32_t index) {
   static const char *const match_labels[3] = {
-      "EXHIBITION", "2 PLAYER", "MINI SOCCER 6V6"};
+      "EXHIBITION", "2 PLAYER", "MINI SOCCER"};
+  static const char *const mini_labels[3] = {
+      "EXHIBITION", "COMPETITION", "BECOME FOOTBALLER"};
   static const char *const mode_labels[3] = {"CUP", "LEAGUE", "MASTER LEAGUE"};
   static const char *const landing_labels[2] = {"NEW", "CONTINUE"};
   static const char *const settings_labels[6] = {
@@ -1712,6 +2167,10 @@ const char *competition_frontend_item_label(uint32_t index) {
     case COMPETITION_FRONTEND_MATCH_MODE:
       return index < (PES_MINI_SOCCER_EXPERIMENT ? 3u : 2u)
           ? match_labels[index] : "";
+    case COMPETITION_FRONTEND_MINI_MODES:
+      return index < 3u ? mini_labels[index] : "";
+    case COMPETITION_FRONTEND_MINI_COMPETITION:
+      return mini_soccer_competition_complete(&mini_competition) ? "NEW SEASON" : "NEXT MATCH";
     case COMPETITION_FRONTEND_MODES:
       return index < 3 ? mode_labels[index] : "";
     case COMPETITION_FRONTEND_CUP_LANDING:
@@ -2094,7 +2553,7 @@ const char *competition_frontend_cup_picker_title(void) {
 const char *competition_frontend_cup_picker_label(uint32_t index) {
   if (cup_team_picker_phase == 1)
     return index < competition_cup_picker_count()
-               ? exhibition_team_categories[index].label : "";
+               ? exhibition_team_categories[mini_picker_kind ? manager_club_category_at(index) : index].label : "";
   if (!competition_picker_unrestricted()) {
     uint32_t count = 0u;
     const uint32_t *pool = competition_picker_pool(&count);
@@ -2111,7 +2570,7 @@ const char *competition_frontend_cup_picker_label(uint32_t index) {
 uint32_t competition_frontend_cup_picker_badge(uint32_t index) {
   if (cup_team_picker_phase == 1)
     return index < competition_cup_picker_count()
-               ? exhibition_team_categories[index].badge_slot : 0u;
+               ? exhibition_team_categories[mini_picker_kind ? manager_club_category_at(index) : index].badge_slot : 0u;
   if (!competition_picker_unrestricted()) {
     uint32_t count = 0u;
     const uint32_t *pool = competition_picker_pool(&count);
@@ -2146,10 +2605,11 @@ uint32_t competition_frontend_cup_team_badge(uint32_t slot) {
 }
 
 uint32_t competition_frontend_cup_picker_category_count(void) {
-  return EXHIBITION_TEAM_CATEGORY_COUNT;
+  return mini_picker_kind ? manager_club_category_count() : EXHIBITION_TEAM_CATEGORY_COUNT;
 }
 
 uint32_t competition_frontend_cup_picker_category(uint32_t index) {
+  if (mini_picker_kind) return manager_club_category_at(index);
   return index < EXHIBITION_TEAM_CATEGORY_COUNT ? index : 0u;
 }
 
@@ -2707,6 +3167,39 @@ void competition_frontend_league_restore_after_match(void) {
 }
 
 void competition_frontend_cup_team_picker_result(uint32_t team_id) {
+  if (mini_picker_kind && cup_team_picker_active) {
+    if (!manager_club_team_allowed(team_id)) return;
+    mini_selected_team = team_id;
+    if (mini_picker_kind == 1u) {
+      uint32_t pool[EXHIBITION_TEAM_CATALOG_COUNT];
+      const uint32_t count = competition_mini_club_pool(pool);
+      mini_soccer_competition_reset(&mini_competition_draft);
+      if (!mini_soccer_competition_begin(&mini_competition_draft, team_id, pool, count,
+          competition_new_seed(team_id))) {
+        competition_set_status("NOT ENOUGH CLUBS TO START COMPETITION");
+        return;
+      }
+      if (!mini_competition_save(&mini_competition_draft)) {
+        competition_set_status("COMPETITION SAVE FAILED - TRY AGAIN");
+        return;
+      }
+      mini_competition = mini_competition_draft;
+      mini_picker_kind = cup_team_picker_active = 0u;
+      competition_set_state(COMPETITION_FRONTEND_MINI_COMPETITION, 0u);
+    } else if (mini_picker_kind == 3u) {
+      mini_story_club = team_id;
+      pes_mini_story_used_shirts(team_id, mini_story_shirts);
+      if (mini_story_shirts[mini_story_player.shirt]) competition_story_choose_shirt(1);
+      mini_picker_kind = cup_team_picker_active = 0u;
+      competition_story_page(MINI_STORY_SHIRT, 0u);
+    } else {
+      const uint32_t action = mini_picker_kind == 4u ? COMPETITION_ACTION_MINI_STORY_BENCH_TEST :
+          COMPETITION_ACTION_MINI_FOOTBALLER;
+      mini_picker_kind = cup_team_picker_active = 0u;
+      frontend_pending_action = action;
+    }
+    return;
+  }
   if (frontend_state == COMPETITION_FRONTEND_LEAGUE_HUB &&
       league_teams_editing && cup_team_picker_active &&
       league_team_slot_focus < league_draft.team_count &&
@@ -2801,15 +3294,58 @@ void competition_frontend_pad_event(uint32_t buttons,
        COMPETITION_BUTTON_X | COMPETITION_BUTTON_Y | COMPETITION_BUTTON_UP |
        COMPETITION_BUTTON_DOWN | COMPETITION_BUTTON_LEFT |
        COMPETITION_BUTTON_RIGHT | COMPETITION_BUTTON_L |
-       COMPETITION_BUTTON_R | (frontend_state==COMPETITION_FRONTEND_MANAGER_DUMMY ? 32u : 0u));
+       COMPETITION_BUTTON_R | ((frontend_state==COMPETITION_FRONTEND_MANAGER_DUMMY ||
+           frontend_state==COMPETITION_FRONTEND_MINI_STORY) ? COMPETITION_BUTTON_ZL : 0u));
   frontend_buttons_latched =
       buttons & (COMPETITION_BUTTON_A | COMPETITION_BUTTON_B |
                  COMPETITION_BUTTON_X | COMPETITION_BUTTON_Y |
                  COMPETITION_BUTTON_UP | COMPETITION_BUTTON_DOWN |
                  COMPETITION_BUTTON_LEFT | COMPETITION_BUTTON_RIGHT |
-                 COMPETITION_BUTTON_L | COMPETITION_BUTTON_R | (frontend_state==COMPETITION_FRONTEND_MANAGER_DUMMY ? 32u : 0u));
+                 COMPETITION_BUTTON_L | COMPETITION_BUTTON_R | ((frontend_state==COMPETITION_FRONTEND_MANAGER_DUMMY ||
+                     frontend_state==COMPETITION_FRONTEND_MINI_STORY) ? COMPETITION_BUTTON_ZL : 0u));
   if (frontend_skip_input_tick) {
     frontend_skip_input_tick = 0;
+    return;
+  }
+  if (frontend_state == COMPETITION_FRONTEND_MINI_MODES && frontend_focus == 2u &&
+      !cup_team_picker_active && !mini_players_open) {
+    if (pressed & COMPETITION_BUTTON_X) {
+      competition_story_open(1);
+      return;
+    }
+    if ((pressed & COMPETITION_BUTTON_Y) && mini_story_bench_test) {
+      competition_mini_open_picker(4u);
+      return;
+    }
+  }
+  if (frontend_state == COMPETITION_FRONTEND_MINI_STORY && !cup_team_picker_active) {
+    competition_story_pad(pressed);
+    return;
+  }
+  if (competition_frontend_mini_players_open()) {
+    /* The selector owns input until its synchronous native/controller handoff
+     * resolves, including after take_action clears the queued action. */
+    if (mini_players_pending) return;
+    if (pressed & COMPETITION_BUTTON_B) {
+      mini_players_open = 0u;
+      competition_clear_status();
+    } else if (pressed & (COMPETITION_BUTTON_LEFT | COMPETITION_BUTTON_RIGHT |
+                          COMPETITION_BUTTON_UP | COMPETITION_BUTTON_DOWN)) {
+      const int decrease = (buttons & (COMPETITION_BUTTON_LEFT | COMPETITION_BUTTON_UP)) != 0u;
+      const int increase = (buttons & (COMPETITION_BUTTON_RIGHT | COMPETITION_BUTTON_DOWN)) != 0u;
+      /* Clamp endpoints: holding a stick cannot wrap repeatedly between 1/2.
+       * Opposite directions are neutral, and moving never also confirms. */
+      if (decrease != increase) {
+        mini_player_count = increase ? 2u : 1u;
+        competition_clear_status();
+      }
+    } else if (pressed & COMPETITION_BUTTON_A) {
+      mini_players_pending = 1u;
+      frontend_pending_action = mini_player_count == 2u
+          ? COMPETITION_ACTION_MINI_SOCCER_TWO_PLAYER : COMPETITION_ACTION_MINI_SOCCER;
+      frontend_controller_gate_request = 0u;
+      competition_clear_status();
+    }
     return;
   }
   if (frontend_confirm_kind) {
@@ -2870,6 +3406,8 @@ void competition_frontend_pad_event(uint32_t buttons,
   if (frontend_state == COMPETITION_FRONTEND_CUP_TEAMS ||
       (frontend_state == COMPETITION_FRONTEND_CUP_BRACKET &&
        cup_team_picker_active) ||
+      (frontend_state == COMPETITION_FRONTEND_MINI_MODES && cup_team_picker_active) ||
+      (frontend_state == COMPETITION_FRONTEND_MINI_STORY && cup_team_picker_active) ||
       (frontend_state == COMPETITION_FRONTEND_LEAGUE_HUB &&
        cup_team_picker_active)) {
     if (cup_team_picker_active) {
@@ -2877,10 +3415,11 @@ void competition_frontend_pad_event(uint32_t buttons,
         if (cup_team_picker_phase == 2 &&
             competition_picker_unrestricted()) {
           cup_team_picker_phase = 1;
-          cup_team_picker_focus = cup_team_picker_category;
+          cup_team_picker_focus = mini_picker_kind ? manager_club_category_ordinal(cup_team_picker_category) : cup_team_picker_category;
           competition_cup_picker_center_scroll();
         } else {
           cup_team_picker_active = 0;
+          mini_picker_kind = 0u;
         }
         competition_clear_status();
         return;
@@ -2899,7 +3438,7 @@ void competition_frontend_pad_event(uint32_t buttons,
       }
       if (pressed & COMPETITION_BUTTON_A) {
         if (cup_team_picker_phase == 1) {
-          cup_team_picker_category = cup_team_picker_focus;
+          cup_team_picker_category = mini_picker_kind ? manager_club_category_at(cup_team_picker_focus) : cup_team_picker_focus;
           cup_team_picker_phase = 2;
           cup_team_picker_focus = 0;
           cup_team_picker_scroll = 0;

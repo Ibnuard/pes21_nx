@@ -33,6 +33,10 @@ class LeagueFrontendFlowTests(unittest.TestCase):
                     str(ROOT / "source/cup_tournament.c"),
                     str(ROOT / "source/cup_save.c"),
                     str(ROOT / "source/league_tournament.c"),
+                    str(ROOT / "source/mini_soccer_competition.c"),
+                    str(ROOT / "source/mini_soccer_story.c"),
+                    str(ROOT / "source/mini_soccer_save.c"),
+                    str(ROOT / "tests/mini_soccer_story_runtime_stub.c"),
                     str(ROOT / "source/league_save.c"),
                     *[str(ROOT / "source" / name) for name in (
                         "master_league.c", "master_league_save.c", "master_league_frontend.c", "manager_league_dummy.c", "manager_league_client.c", "manager_league_online.c", "manager_online_json.c", "manager_online_http.c", "loading_popup.c", "manager_league_motion.c", "manager_league_plan.c",

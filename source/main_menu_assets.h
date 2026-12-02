@@ -14,6 +14,8 @@ extern const uint8_t frontdoor_flat_v3_bin[];
 extern const uint8_t frontdoor_flat_v3_bin_end[];
 extern const uint8_t frontdoor_panels_v2_bin[];
 extern const uint8_t frontdoor_panels_v2_bin_end[];
+extern const uint8_t mini_story_portraits_bin[];
+extern const uint8_t mini_story_portraits_bin_end[];
 extern const uint8_t main_menu_icons_bin[];
 extern const uint8_t main_menu_icons_bin_end[];
 extern const uint8_t main_menu_brand_bin[];

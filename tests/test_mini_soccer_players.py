@@ -27,8 +27,8 @@ def adapter(tmp_path_factory):
         pytest.skip("Host C compiler required for native admission adapter")
     folder = tmp_path_factory.mktemp("mini-admission")
     source = SOURCE.read_text(encoding="utf-8")
-    code = '#include "mini_soccer.h"\n#include <string.h>\nstatic int active;\n'
-    code += 'int mini_soccer_active(void){return active;}\nvoid set_active(int x){active=x;}\n'
+    code = '#include "mini_soccer.h"\n#include <string.h>\n'
+    code += 'void set_active(int x){if(x){mini_soccer_set_capability(MINI_SOCCER_REQUIRED_CAPS,1);mini_soccer_begin();}else mini_soccer_end();}\n'
     code += source.split("static void mini_soccer_players_install", 1)[0].replace("static ", "")
     code += r'''
 /* The host probe needs no MSYS runtime inside Windows Python. */
@@ -74,8 +74,8 @@ void init_helpers(void) {
     dll = folder / ("adapter.dll" if os.name == "nt" else "adapter.so")
     cfile.write_text(code, encoding="utf-8")
     runtime_flags = ["-nostdlib", "-Wl,--entry,0"] if os.name == "nt" else []
-    subprocess.run([compiler, "-shared", "-std=c11", "-O2", "-fno-builtin", *runtime_flags, "-I", str(ROOT / "source"),
-                    str(cfile), "-o", str(dll)], check=True, capture_output=True, text=True)
+    subprocess.run([compiler, "-shared", "-std=c11", "-DPES_MINI_SOCCER_EXPERIMENT=1", "-O2", "-fno-builtin", *runtime_flags, "-I", str(ROOT / "source"),
+                    str(cfile), str(ROOT / "source/mini_soccer.c"), "-o", str(dll)], check=True, capture_output=True, text=True)
     dll_directory = os.add_dll_directory(str(Path(compiler).parent)) if os.name == "nt" else None
     had_faulthandler = faulthandler.is_enabled()
     if os.name == "nt" and had_faulthandler:
@@ -87,6 +87,7 @@ void init_helpers(void) {
     for name in ["mini_soccer_match_info_set_entry", "mini_soccer_flow_output_set_entry"]:
         getattr(lib, name).argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32]
     lib.mini_soccer_match_env_from_common.argtypes = [ctypes.c_void_p] + [ctypes.c_uint8] * 3
+    lib.mini_soccer_match_env_from_tmpdb.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
     lib.mini_soccer_plan_to_team_pre.argtypes = [ctypes.c_void_p] * 3 + [ctypes.c_uint32]
     lib.mini_soccer_team_set_tmp_role.argtypes = [ctypes.c_void_p, ctypes.c_int32, ctypes.c_uint32,
                                                  ctypes.c_int32, ctypes.c_uint32]
@@ -137,6 +138,9 @@ def native():
         "registry": "_ZN5match8registry14GlobalRegistry19GetInstanceForRetryEv",
         "coach": "_ZNK5match8registry10CursorInfo15IsUserCoachTeamE8HomeAway",
         "get_auto": "_ZNK5match5input13TeamParameter19GetAutoMemberChangeEv",
+        "tmpdb_env": "_ZN9game_mode31SetTmpdbMatchToRegistryMatchEnvEPN5match8registry8MatchEnvERKN5tmpdb5MatchE",
+        "offside_player": "_ZN5match2ai5Judge18GetOffsidePlayerNoEv",
+        "judge_offside": "_ZN5match2ai5Judge12JudgeOffsideEv",
     }
     values = {}
     with library.open("rb") as stream:
@@ -251,12 +255,12 @@ def test_initial_entries_are_remapped_before_kickoff_and_reset_on_rematch(adapte
     teams = []
     for side, permutation in enumerate(permutations):
         teams.append(make_team(adapter, side, permutation))
-        expected = bytes(int(order in permutation[::2]) for order in range(11))
+        expected = bytes(int(order in [permutation[i] for i in (0,2,4,6,7,8,10)]) for order in range(11))
         assert info.raw[0x1708 + side * 11:0x1713 + side * 11] == expected
         assert expected[permutation[0]] == 1  # The actual keeper can have odd actor order.
     native[0].mem_write(0x100010000, info.raw)
-    assert call_native(native, "count", 0x100010000, 0) == 6
-    assert call_native(native, "count", 0x100010000, 1) == 6
+    assert call_native(native, "count", 0x100010000, 0) == 7
+    assert call_native(native, "count", 0x100010000, 1) == 7
     before_reset = info.raw
     adapter.mini_soccer_players_prepare_match()
     fresh = ctypes.create_string_buffer(0x3000)
@@ -264,7 +268,7 @@ def test_initial_entries_are_remapped_before_kickoff_and_reset_on_rematch(adapte
         adapter.mini_soccer_match_info_set_entry(fresh, player, 1)
     assert fresh.raw[0x1708:0x171e] == b"\1" * 22
     new_teams = [make_team(adapter, side, list(range(11))) for side in range(2)]
-    assert fresh.raw[0x1708:0x171e] == bytes([1, 0] * 5 + [1]) * 2
+    assert fresh.raw[0x1708:0x171e] == bytes([1,0,1,0,1,0,1,1,1,0,1]) * 2
     assert info.raw == before_reset  # No stale previous-match pointer writes.
 
 
@@ -391,7 +395,7 @@ def test_com_and_coach_auto_change_dispatch_matches_native_and_mini_is_off(adapt
                 assert adapter.mini_soccer_auto_member_mode(change) == 0
 
 
-def test_mapped_keeper_and_221_shape_survive_native_tmp_reflection(adapter, native):
+def test_mapped_keeper_and_231_shape_survive_native_tmp_reflection(adapter, native):
     adapter.set_active(1)
     adapter.mini_soccer_players_prepare_match()
     permutation = [5, 1, 7, 3, 2, 0, 9, 4, 10, 6, 8]
@@ -409,9 +413,10 @@ def test_mapped_keeper_and_221_shape_survive_native_tmp_reflection(adapter, nati
     vm.mem_write(0x100010000, raw)
     call_native(native, "reflect", 0x100010000)
     reflected = bytes(vm.mem_read(0x100010000, len(raw)))
-    expected = {0: (0, (-23.25, 0.0, 0.0)), 2: (1, (-12.75, 0.0, -10.0)),
-                4: (1, (-12.75, 0.0, 10.0)), 6: (5, (-1.5, 0.0, -10.0)),
-                8: (5, (-1.5, 0.0, 10.0)), 10: (12, (12.0, 0.0, 0.0))}
+    expected = {0: (0, (-23.50720, 0, 0)), 2: (1, (-11.75360, 0, -9.44840)),
+                4: (1, (-11.75360, 0, 9.65638)), 6: (6, (3.20553, 0, -14.56628)),
+                7: (5, (3.20553, 0, 0)), 8: (7, (3.20553, 0, 14.67770)),
+                10: (12, (18.16465, 0, 0))}
     for tactics in range(3):
         for formation in range(3):
             roles = [struct.unpack_from("<I", reflected, 0x28 + tactics*0x84 + order*12 + formation*4)[0]
@@ -421,7 +426,7 @@ def test_mapped_keeper_and_221_shape_survive_native_tmp_reflection(adapter, nati
                 order = permutation[slot]
                 assert roles[order] == role
                 assert struct.unpack_from("<fff", reflected,
-                    0x31c + tactics*0x18c + order*36 + formation*12) == pytest.approx(position, abs=1e-5)
+                    0x31c + tactics*0x18c + order*36 + formation*12) == pytest.approx(position, abs=1e-3)
 
 
 def test_default_setters_match_native_for_all_slots_and_invalid_values(adapter, native):
@@ -439,7 +444,40 @@ def test_default_setters_match_native_for_all_slots_and_invalid_values(adapter, 
                 assert buf.raw == bytes(vm.mem_read(0x100010000, len(baseline)))
 
 
-def test_six_real_entries_per_side_survive_pause_rejoin_and_keep_removals(adapter, native):
+def test_edited_plans_keep_side_tactic_identity_across_pause_and_rematch(adapter, native):
+    adapter.set_active(1)
+    adapter.mini_soccer_players_prepare_match()
+    permutation = [5, 1, 7, 3, 2, 0, 9, 4, 10, 6, 8]
+    teams = [make_team(adapter, side, permutation) for side in range(2)]
+    # An edited central midfielder becomes an attacking midfielder. The away
+    # defensive plan and home attacking plan must not alias the same buffer.
+    adapter.mini_soccer_plan_set(0, 0, 7, 8, 34, 52)
+    adapter.mini_soccer_plan_set(1, 1, 7, 4, 17, 52)
+    adapter.mini_soccer_plan_select(1, 1)
+    dummy = (ctypes.c_float * 3)(-50, 0, 33)
+    for reopen in range(3):
+        if reopen:
+            adapter.mini_soccer_players_prepare_match()
+            teams = [make_team(adapter, side, permutation) for side in range(2)]
+        for side, tactic, role, sign in [(0, 0, 8, 1), (1, 1, 4, -1), (1, 2, 4, -1)]:
+            parameters = ctypes.addressof(teams[side][1]) + 0x8e08
+            order = permutation[7]
+            adapter.mini_soccer_team_set_tmp_role(parameters, order, 1, 0, tactic)
+            adapter.mini_soccer_team_set_tmp_position(parameters, order, dummy, 0, tactic)
+            native[0].mem_write(0x100010000, ctypes.string_at(parameters, 0x1600))
+            call_native(native, "reflect", 0x100010000)
+            reflected = bytes(native[0].mem_read(0x100010000, 0x1600))
+            assert struct.unpack_from("<I", reflected, 0x28 + tactic*0x84 + order*12)[0] == role
+            x, y, z = struct.unpack_from("<fff", reflected, 0x31c + tactic*0x18c + order*36)
+            assert x * sign > 5 and y == z == 0
+    # Starting a fresh fixture resets the old edits, but a pause/rematch did not.
+    adapter.set_active(1)
+    parameters = ctypes.addressof(teams[0][1]) + 0x8e08
+    adapter.mini_soccer_team_set_tmp_role(parameters, permutation[7], 1, 0, 0)
+    assert ctypes.c_uint32.from_address(parameters + 0x8c8 + permutation[7]*12).value == 5
+
+
+def test_seven_real_entries_per_side_survive_pause_rejoin_and_keep_removals(adapter, native):
     adapter.set_active(1)
     adapter.mini_soccer_players_prepare_match()
     teams = [make_team(adapter, side, list(range(11))) for side in range(2)]
@@ -449,15 +487,15 @@ def test_six_real_entries_per_side_survive_pause_rejoin_and_keep_removals(adapte
         for player in range(22):
             adapter.mini_soccer_flow_output_set_entry(flow, player, 1)
             adapter.mini_soccer_match_info_set_entry(info, player, flow.raw[0x2f00 + player])
-        assert info.raw[0x1708:0x171e] == bytes([1, 0] * 5 + [1]) * 2
+        assert info.raw[0x1708:0x171e] == bytes([1,0,1,0,1,0,1,1,1,0,1]) * 2
         native[0].mem_write(0x100010000, info.raw)
-        assert call_native(native, "count", 0x100010000, 0) == 6
-        assert call_native(native, "count", 0x100010000, 1) == 6
+        assert call_native(native, "count", 0x100010000, 0) == 7
+        assert call_native(native, "count", 0x100010000, 1) == 7
     # A native injury/red-card exclusion must never be overridden to true.
     adapter.mini_soccer_match_info_set_entry(info, 2, 0)
     native[0].mem_write(0x100010000, info.raw)
-    assert call_native(native, "count", 0x100010000, 0) == 5
-    assert call_native(native, "count", 0x100010000, 1) == 6
+    assert call_native(native, "count", 0x100010000, 0) == 6
+    assert call_native(native, "count", 0x100010000, 1) == 7
 
 
 def test_environment_mapping_matches_native_and_only_mini_changes_minimum(adapter, native):
@@ -487,7 +525,7 @@ def test_native_forfeit_branch_accepts_six_and_preserves_four_player_minimum(ada
                                          0x100010000, 0x100020000)
     vm.mem_write(pointer, struct.pack("<Q", registry))
     vm.mem_write(registry + 0x590, struct.pack("<Q", env))
-    for counts, minimum, expected in [((6, 6), 7, "forfeit"), ((6, 6), 4, "continue"),
+    for counts, minimum, expected in [((7, 7), 4, "continue"), ((7, 3), 4, "forfeit"), ((6, 6), 7, "forfeit"), ((6, 6), 4, "continue"),
                                        ((4, 6), 4, "continue"), ((3, 6), 4, "forfeit"),
                                        ((6, 3), 4, "forfeit"), ((11, 11), 7, "continue")]:
         vm.mem_write(info, b"\0" * 0x2400)
@@ -518,7 +556,7 @@ def test_all_installer_fingerprints_match_owned_native(native):
     guards = {name: (int(size), int(value, 16)) for name, size, value in re.findall(
         r'\{"([^"]+)",\s*(\d+)u,\s*(0x[0-9a-f]+)u\}', source)}
     _, _, values, names = native
-    assert len(guards) == 22
+    assert len(guards) == 25
     for key, name in names.items():
         raw = values[key][1]
         value = 2166136261

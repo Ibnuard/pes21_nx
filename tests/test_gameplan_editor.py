@@ -44,7 +44,7 @@ class GameplanEditorTests(unittest.TestCase):
         presets = '#include "gameplan_shapes.h"\n#include "gameplan_gesture.h"\n' + \
             'typedef FnxGameplanShape PrematchFormationPreset;\n' + \
             '#define prematch_formation_presets fnx_gameplan_shapes\n' + \
-            '#define PREMATCH_FORMATION_PRESET_COUNT FNX_GAMEPLAN_SHAPE_COUNT\n' + hooks[
+            '#define PREMATCH_FORMATION_PRESET_COUNT FNX_GAMEPLAN_SHAPE_COUNT\n#define PREMATCH_ACTIVE_PLAYER_COUNT 11u\n' + hooks[
             hooks.index("#define PREMATCH_ROLE_OPTION_COUNT"):
             hooks.index("static void prematch_gameplan_reset_side")
         ]

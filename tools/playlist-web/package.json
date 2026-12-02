@@ -1,0 +1,21 @@
+{
+  "name": "footballnx-playlist-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "preview": "node scripts/serve.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:browser": "playwright test"
+  },
+  "dependencies": {
+    "@ffmpeg/ffmpeg": "0.12.15",
+    "@fontsource/barlow-condensed": "5.2.8",
+    "@fontsource/dm-sans": "5.2.8",
+    "fflate": "0.8.3"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1"
+  }
+}

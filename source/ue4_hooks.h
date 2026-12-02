@@ -2,6 +2,7 @@
 #define __UE4_HOOKS_H__
 
 #include "so_util.h"
+void pes_mini_story_used_shirts(uint32_t team, uint8_t used[100]);
 uint32_t pes_controller_pause_settings_focus(void);
 uint32_t pes_controller_pause_settings_count(void);
 const char *pes_controller_pause_settings_title(void);
@@ -341,6 +342,7 @@ uint32_t pes_controller_match_result_handoff(void);
 #define PES_PREMATCH_GAMEPLAN_PAGE_FORMATION 2u
 #define PES_PREMATCH_GAMEPLAN_PAGE_PRESET 3u
 #define PES_PREMATCH_GAMEPLAN_PAGE_POSITIONS 4u
+#define PES_PREMATCH_GAMEPLAN_PAGE_TACTIC 5u
 #define PES_PREMATCH_GAMEPLAN_ACTION_COUNT 4u
 #define PES_PREMATCH_FORMATION_ROW_COUNT 4u
 uint32_t pes_controller_custom_prematch_gameplan_formation_picker_active(uint32_t pad);
@@ -472,6 +474,10 @@ uintptr_t pes_match_result_half_entry(void *result, const char *name,
 int pes_main_menu_controller_active(void);
 uint32_t pes_main_menu_focus_index(void);
 void pes_main_menu_pad_event(uint32_t buttons, uint32_t previous_buttons);
+typedef enum {
+  PES_STORY_MODEL_OFF, PES_STORY_MODEL_LOADING, PES_STORY_MODEL_READY,
+} PesStoryModelState;
+PesStoryModelState pes_story_model_state(void);
 /* Same normalized screen-space axes as Exhibition: negative Y points up. */
 void pes_main_menu_pad_axes(float x, float y);
 #define PES_2P_TEAM_SELECTOR_PHASE_CLOSED 0u

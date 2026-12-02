@@ -13,6 +13,7 @@ param(
   [string]$LeagueCatalogHeader = "",
   [string]$MasterLeagueCatalog = "",
   [string]$PlayerCommentaryCatalog = "",
+  [string]$PlayerCommentaryPolicyCatalog = "",
   [switch]$DisablePesdbAuthoritativeOvr,
   [switch]$PlayerMigrationCanary,
   [switch]$LooseCpkFull,
@@ -51,6 +52,7 @@ $oldCupCatalogHeader = $env:PES21_NX_CUP_CATALOG_HEADER
 $oldLeagueCatalogHeader = $env:PES21_NX_LEAGUE_CATALOG_HEADER
 $oldMasterLeagueCatalog = $env:PES21_NX_MASTER_LEAGUE_CATALOG
 $oldPlayerCommentaryCatalog = $env:PES21_NX_PLAYER_COMMENTARY_CATALOG
+$oldPlayerCommentaryPolicyCatalog = $env:PES21_NX_PLAYER_COMMENTARY_POLICY_CATALOG
 
 function Resolve-ProjectInput([string]$Value) {
   $candidate = if ([IO.Path]::IsPathRooted($Value)) {
@@ -100,6 +102,12 @@ try {
     if (-not ($teamHeader.Contains("Catalog content ID: $manifestBuildId") -or
               $teamHeader.Contains("Paired loose CPK build ID: $manifestBuildId"))) {
       throw "Migration selector is not paired with LooseCpk manifest: $manifestBuildId"
+    }
+    if ($PlayerCommentaryPolicyCatalog) {
+      $commentaryPolicy = Get-Content -LiteralPath (Resolve-ProjectInput $PlayerCommentaryPolicyCatalog) -Raw
+      if (-not $commentaryPolicy.Contains("#define PLAYER_COMMENTARY_RUNTIME_PAIR `"$manifestBuildId`"")) {
+        throw "Player commentary policy is not paired with LooseCpk manifest: $manifestBuildId"
+      }
     }
     $candidateObb = Join-Path (Split-Path -Parent (Split-Path -Parent $manifestPath)) "patch.305030001.jp.nyan2021.pesam.obb"
     if ((Test-Path -LiteralPath $candidateObb -PathType Leaf) -and
@@ -154,7 +162,11 @@ try {
 
   $env:PES21_NX_MASTER_LEAGUE_CATALOG = if ($MasterLeagueCatalog) { Resolve-ProjectInput $MasterLeagueCatalog } else { "" }
   $env:PES21_NX_PLAYER_COMMENTARY_CATALOG = if ($PlayerCommentaryCatalog) { Resolve-ProjectInput $PlayerCommentaryCatalog } else { "" }
+  $env:PES21_NX_PLAYER_COMMENTARY_POLICY_CATALOG = if ($PlayerCommentaryPolicyCatalog) {
+    Resolve-ProjectInput $PlayerCommentaryPolicyCatalog
+  } else { "" }
   $env:WSLENV += ":PES21_NX_PLAYER_COMMENTARY_CATALOG/p"
+  $env:WSLENV += ":PES21_NX_PLAYER_COMMENTARY_POLICY_CATALOG/p"
   $env:WSLENV += ":PES21_NX_MASTER_LEAGUE_CATALOG/p"
   $env:WSLENV += ":PES21_NX_NEAR_CAMERA_TRACE"
   $env:WSLENV += ":PES21_NX_STARTUP_RENDER_AUDIT"
@@ -219,6 +231,9 @@ if [[ -n "${PES21_NX_MASTER_LEAGUE_CATALOG:-}" ]]; then
 fi
 if [[ -n "${PES21_NX_PLAYER_COMMENTARY_CATALOG:-}" ]]; then
   cp "$PES21_NX_PLAYER_COMMENTARY_CATALOG" source/player_commentary_roster_catalog.h
+fi
+if [[ -n "${PES21_NX_PLAYER_COMMENTARY_POLICY_CATALOG:-}" ]]; then
+  cp "$PES21_NX_PLAYER_COMMENTARY_POLICY_CATALOG" source/player_commentary_catalog.h
 fi
 
 export DEVKITPRO=/opt/devkitpro
@@ -299,6 +314,7 @@ cp pes21_nx.nacp "$PES21_NX_BUILD_OUTPUT_ROOT/"
 } finally {
   $env:PES21_NX_LTO_JOBS = $oldLtoJobs
   $env:PES21_NX_PLAYER_COMMENTARY_CATALOG = $oldPlayerCommentaryCatalog
+  $env:PES21_NX_PLAYER_COMMENTARY_POLICY_CATALOG = $oldPlayerCommentaryPolicyCatalog
   $env:PES21_NX_STARTUP_RENDER_AUDIT = $oldStartupRenderAudit
   $env:PES21_NX_MINI_SOCCER_EXPERIMENT = $oldMiniSoccerExperiment
   $env:PES21_NX_NEAR_CAMERA_TRACE = $oldNearCameraTrace

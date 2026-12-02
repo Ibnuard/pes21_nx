@@ -78,10 +78,38 @@ static void native_attacker(void *squad,uint32_t slot,uint32_t id) {
 static void (*match_squad_data_set_captain)(void *,uint32_t)=native_captain;
 static void (*match_squad_data_set_piece_taker)(void *,uint32_t,uint32_t)=native_taker;
 static void (*match_squad_data_set_attacker)(void *,uint32_t,uint32_t)=native_attacker;
-static void prematch_gameplan_save_and_refresh(uint32_t side) { (void)side; }
+static int save_ok = 1;
+static int prematch_gameplan_save_and_refresh(uint32_t side) { (void)side; return save_ok; }
+static void *live_gameplan_window;
+static uint8_t registry[0x4a18], info[0x1720], plan[0x900];
+static int8_t team_ai[2][0x255];
+static uint32_t orders[2][11];
+static const void *registry_instance(void) { return registry; }
+static void *plan_instance(void) { return plan; }
+static const void *get_team_ai(const void *r, uint32_t side) {
+  assert(r == registry);
+  return team_ai[side];
+}
+static const void *get_order_info(const void *r, uint32_t side) {
+  assert(r == registry);
+  return orders[side];
+}
+static uint32_t get_member_id(const void *order_info, uint32_t order) {
+  return ((const uint32_t *)order_info)[order];
+}
+static void set_current_kicker(void *additional, uint32_t slot, uint8_t member) {
+  ((uint8_t *)additional)[slot] = member;
+}
+static const void *(*match_global_registry_get_instance)(void) = registry_instance;
+static const void *(*match_global_registry_get_team_ai_info)(const void *, uint32_t) = get_team_ai;
+static const void *(*match_global_registry_get_order_info)(const void *, uint32_t) = get_order_info;
+static void *(*exhibition_matchplan_get_instance)(void) = plan_instance;
+static uint32_t (*match_order_info_get_member_id)(const void *, uint32_t) = get_member_id;
+static void (*matchplan_additional_set_current_kicker)(void *, uint32_t, uint8_t) = set_current_kicker;
 '''
         source += "\n".join(function(text, name) for text, name in (
             (hooks, "prematch_gameplan_position_member"),
+            (hooks, "live_gameplan_update_current_kicker"),
             (hooks, "prematch_gameplan_apply_position"),
             (plan, "manager_league_native_plan_members_valid"),
             (plan, "manager_league_native_plan_snapshot_members"),
@@ -161,6 +189,96 @@ static void snapshot(void) {
       assert(saved.players[i].reserved[0]==exhibition_gameplan_sides[side].players[i].member_id);
   }
 }
+static void current_restart(uint32_t side, uint32_t phase, uint32_t restart, float x, float z) {
+  const uint32_t set_play = 3;
+  memcpy(info + 0x1168, &phase, sizeof(phase));
+  memcpy(info + 0x116c, &set_play, sizeof(set_play));
+  memcpy(info + 0x1514, &restart, sizeof(restart));
+  memcpy(info + 0x1518, &side, sizeof(side));
+  memcpy(info + 0x151c, &x, sizeof(x));
+  memcpy(info + 0x1524, &z, sizeof(z));
+}
+static void select_role(uint32_t side, uint32_t row) {
+  PrematchGameplanSide *s = &exhibition_gameplan_sides[side];
+  s->position_focus = row;
+  s->position_picker_open = 1;
+  prematch_gameplan_apply_position(side);
+}
+static void live_kickers(void) {
+  const void *match_info = info;
+  const float half_length = 52.5f;
+  const float *field = &half_length;
+  memcpy(registry + 0x4f0, &match_info, sizeof(match_info));
+  memcpy(registry + 0x4a10, &field, sizeof(field));
+  live_gameplan_window = info;
+  memset(orders, 0xff, sizeof(orders));
+  for (uint32_t side = 0; side < 2; ++side) {
+    PrematchGameplanSide *s = &exhibition_gameplan_sides[side];
+    s->squad_data = s;
+    s->player_count = 1;
+    s->players[0].member_id = 16 + side;
+    orders[side][3] = 16 + side;
+    info[0x1708 + side * 11 + 3] = 1;
+    team_ai[side][0x254] = side ? -1 : 1;
+  }
+  uint8_t *home = plan + 0x448;
+  uint8_t *away = home + 0x340;
+  home[0] = 4;
+  away[0] = 8;
+  current_restart(0, 2, 4, 52.5f, 34.0f);
+  select_role(0, 2); // Left corner edit during a right corner.
+  select_role(1, 1); // The defending team's default can change independently.
+  assert(home[0] == 4 && away[0] == 8);
+  select_role(0, 1);
+  assert(home[0] == 16 && away[0] == 8);
+
+  current_restart(1, 2, 4, -52.5f, 34.0f);
+  select_role(1, 1);
+  assert(away[0] == 8);
+  select_role(1, 2); // Same corner in world coordinates is left for Away.
+  assert(away[0] == 17);
+
+  current_restart(0, 2, 5, 20.5f, 0.0f); // Exactly 32 m is long.
+  home[0] = 4;
+  select_role(0, 4);
+  assert(home[0] == 4);
+  select_role(0, 3);
+  assert(home[0] == 16);
+  current_restart(0, 2, 5, 30.0f, 0.0f);
+  const uint32_t secondary = 3;
+  memcpy(info + 0x1700, &secondary, sizeof(secondary));
+  home[0] = 4;
+  home[1] = 16;
+  select_role(0, 4);
+  assert(home[0] == 16 && home[1] == 0xff);
+  exhibition_gameplan_sides[0].players[0].member_id = 11;
+  orders[0][5] = 11;
+  info[0x1708 + 5] = 1;
+  select_role(0, 4);
+  assert(home[0] == 11 && home[1] == 16);
+  exhibition_gameplan_sides[0].players[0].member_id = 16;
+  current_restart(0, 2, 5, -7.5f, 0.0f); // Exactly 60 m is native position-based.
+  home[0] = 4;
+  select_role(0, 3);
+  assert(home[0] == 4);
+
+  current_restart(0, 9, 6, 41.5f, 0.0f);
+  select_role(0, 5);
+  assert(home[0] == 4);
+  current_restart(0, 2, 6, 41.5f, 0.0f);
+  info[0x1708 + 3] = 0;
+  select_role(0, 5);
+  assert(home[0] == 4);
+  info[0x1708 + 3] = 1;
+  save_ok = 0;
+  select_role(0, 5);
+  assert(home[0] == 4);
+  save_ok = 1;
+  select_role(0, 0); // Captain is persisted via the usual team settings.
+  assert(exhibition_gameplan_sides[0].settings.bytes[49] == 16 && home[0] == 4);
+  select_role(0, 5);
+  assert(home[0] == 16);
+}
 int main(int argc,char **argv) {
   assert(argc==2);
   if(!strcmp(argv[1],"roles"))roles();
@@ -168,6 +286,7 @@ int main(int argc,char **argv) {
   else if(!strcmp(argv[1],"legacy")){rekey(0,0,0);rekey(0,0,1);}
   else if(!strcmp(argv[1],"invalid"))invalid();
   else if(!strcmp(argv[1],"snapshot"))snapshot();
+  else if(!strcmp(argv[1],"live"))live_kickers();
   else return 2;
   return 0;
 }
@@ -177,7 +296,7 @@ int main(int argc,char **argv) {
         cls.exe = Path(cls.temp.name) / "roles.exe"
         result = subprocess.run([compiler, "-std=c11", "-Wall", "-Wextra",
             "-Werror", "-I", str(ROOT / "source"), str(path),
-            str(ROOT / "source/gameplan_preset.c"), "-o", str(cls.exe)],
+            str(ROOT / "source/gameplan_preset.c"), "-lm", "-o", str(cls.exe)],
             capture_output=True, text=True)
         if result.returncode:
             raise AssertionError(result.stdout + result.stderr)
@@ -188,6 +307,9 @@ int main(int argc,char **argv) {
 
     def test_displayed_role_and_applied_native_assignment_agree(self):
         self.run_case("roles")
+
+    def test_pause_reapplies_only_the_matching_eligible_current_taker(self):
+        self.run_case("live")
 
     def test_all_members_lineup_captain_six_takers_and_attackers_rekey(self):
         self.run_case("marked")
@@ -293,6 +415,33 @@ class NativeGameplanSettingsTests(unittest.TestCase):
                 read = self.call("_ZNK5tmpdb9SquadData24GetSetPieceTakerMemberIdENS_17MatchPlanSettings13SetPieceTakerE",
                                  (0x100000, kind), lambda v: v.mem_write(0x100000, bytes(squad)))
                 self.assertEqual(read.reg_read(UC_ARM64_REG_X0), 17)
+
+    def test_native_role_slots_and_current_kicker_are_independent(self):
+        from unicorn.arm64_const import UC_ARM64_REG_X0
+
+        plan, settings = 0x100000, 0x101000
+        duties = bytes((15, 2, 10, 13, 3, 16, 9, 14, 6, 11))
+        logical = bytes(range(39, -1, -1)) + duties + bytes((1, 0))
+        saved = self.call("_ZN9matchPlan14CommonDataInfo20SetMatchPlanSettingsERKN5tmpdb17MatchPlanSettingsE",
+                          (plan, settings), lambda vm: vm.mem_write(settings, logical + bytes(4)))
+        common = bytes(saved.mem_read(plan, 0x218))
+        captain = self.call("_ZNK9matchPlan14CommonDataInfo16GetCaptainPlayerEv",
+                            (plan,), lambda vm: vm.mem_write(plan, common))
+        self.assertEqual(captain.reg_read(UC_ARM64_REG_X0), duties[9])
+        for kind, member in enumerate(duties[:6]):
+            with self.subTest(kind=kind):
+                kicker = self.call("_ZNK9matchPlan14CommonDataInfo15GetKickerPlayerEh",
+                                   (plan, kind), lambda vm: vm.mem_write(plan, common))
+                self.assertEqual(kicker.reg_read(UC_ARM64_REG_X0), member)
+
+        additional = plan + 0x218
+        state = self.call("_ZN9matchPlan18AdditionalDataInfo16SetCurrentKickerENS0_16KickerSelectKindEh",
+                          (additional, 0, duties[4]), lambda vm: vm.mem_write(additional, b"\x04\x0a"))
+        current = bytes(state.mem_read(additional, 2))
+        self.assertEqual(current, bytes((duties[4], 10)))
+        resumed = self.call("_ZNK9matchPlan18AdditionalDataInfo16GetCurrentKickerENS0_16KickerSelectKindE",
+                            (additional, 0), lambda vm: vm.mem_write(additional, current))
+        self.assertEqual(resumed.reg_read(UC_ARM64_REG_X0), duties[4])
 
 
 if __name__ == "__main__":

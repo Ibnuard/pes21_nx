@@ -236,6 +236,10 @@ counts, provenance, and example queries.
 
 ## Curated-team eFootballDB transfer updates
 
+For local SP Football Life 2027 data, use the separate
+[offline FL27 transfer tool](FL27_TRANSFER_TOOL.md). It reuses the paired
+FootballNX roster and stages verified club-to-club moves.
+
 This is a separate, explicitly authorized roster-update workflow. It does not
 change the formation-only contract of `import_team_tactics.py` above. Always
 use the **current curated selector**, not the historical 443-team master or a

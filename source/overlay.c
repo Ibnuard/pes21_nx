@@ -72,6 +72,7 @@ static struct {
   GLuint main_menu_background_tex;
   GLuint frontdoor_flat_tex;
   GLuint frontdoor_panels_tex;
+  GLuint mini_story_portraits_tex;
   GLuint gameplan_icons_tex;
   GLuint cup_hub_stadium_tex;
   GLuint cup_news_tex, cup_pearl_tex;
@@ -272,6 +273,9 @@ static int gl_init(void) {
   glGenTextures(1, &gl.main_menu_background_tex);
   glGenTextures(1, &gl.frontdoor_flat_tex);
   glGenTextures(1, &gl.frontdoor_panels_tex);
+#if PES_MINI_SOCCER_EXPERIMENT
+  glGenTextures(1, &gl.mini_story_portraits_tex);
+#endif
   glGenTextures(1, &gl.gameplan_icons_tex);
   glGenTextures(1, &gl.cup_hub_stadium_tex);
   glGenTextures(1, &gl.cup_news_tex);
@@ -1365,6 +1369,13 @@ static void prepare_main_menu_assets(int active) {
       gameplan_icons_v1_bin, gameplan_icons_v1_bin_end);
   uploaded &= upload_main_menu_png(gl.frontdoor_panels_tex,
       frontdoor_panels_v2_bin, frontdoor_panels_v2_bin_end);
+#if PES_MINI_SOCCER_EXPERIMENT
+  if (gl.mini_story_portraits_tex && !upload_main_menu_png(gl.mini_story_portraits_tex,
+      mini_story_portraits_bin, mini_story_portraits_bin_end)) {
+    glDeleteTextures(1, &gl.mini_story_portraits_tex);
+    gl.mini_story_portraits_tex = 0u;
+  }
+#endif
   uploaded &= upload_main_menu_png(gl.cup_news_tex, cup_news_v1_bin, cup_news_v1_bin_end);
   uploaded &= upload_main_menu_png(gl.cup_pearl_tex, cup_pearl_v1_bin, cup_pearl_v1_bin_end);
   uploaded &= upload_main_menu_png(gl.league_news_tex, league_news_v1_bin, league_news_v1_bin_end);
@@ -2516,6 +2527,14 @@ static void overlay_render(void) {
       frontdoor_page=FD_MATCH;
     else if (custom_competition && competition_display_state==COMPETITION_FRONTEND_MODES)
       frontdoor_page=FD_MODES;
+    else if (custom_competition && !competition_frontend_cup_team_picker_active() &&
+             competition_display_state==COMPETITION_FRONTEND_MINI_MODES)
+      frontdoor_page=FD_MINI_MODES;
+    else if (custom_competition && competition_display_state==COMPETITION_FRONTEND_MINI_COMPETITION)
+      frontdoor_page=FD_MINI_COMPETITION;
+    else if (custom_competition && !competition_frontend_cup_team_picker_active() &&
+             competition_display_state==COMPETITION_FRONTEND_MINI_STORY)
+      frontdoor_page=FD_MINI_STORY;
     else if (custom_2p_team_selector) frontdoor_page=FD_SELECTOR;
     else if (custom_hub_settings_popup && !pause_settings_popup) frontdoor_page=FD_SETTINGS;
     else if (custom_hub_kits_page) frontdoor_page=FD_KITS;
@@ -2730,6 +2749,22 @@ static void overlay_render(void) {
         frontdoor_page==FD_TITLE ? title_portrait_mix : custom_main_menu_mix,
         team_selector_confirm_progress);
     view.motion_phase=(float)(armTicksToNs(armGetSystemTick())%6000000000ULL)/6000000000.f;
+    static MiniStoryPage story_motion_page;
+    static uint64_t story_motion_start;
+    if (frontdoor_page == FD_MINI_STORY) {
+#if PES_MINI_SOCCER_EXPERIMENT
+      const PesStoryModelState model=pes_story_model_state();
+      view.story_model_loading=model==PES_STORY_MODEL_LOADING;
+      view.story_model_ready=model==PES_STORY_MODEL_READY;
+#endif
+      const uint64_t now=armTicksToNs(armGetSystemTick());
+      if (!story_motion_start || story_motion_page != view.story.page) {
+        story_motion_start=now;
+        story_motion_page=view.story.page;
+      }
+      float progress=fminf(1.f,(float)(now-story_motion_start)/240000000.f);
+      view.story_mix=1.f-(1.f-progress)*(1.f-progress)*(1.f-progress);
+    } else story_motion_start=0u;
     if(frontdoor_page==FD_MENU) {
       memcpy(view.menu_weights,frontdoor_menu_motion.weights,sizeof(view.menu_weights));
       view.menu_pattern_phase=frontdoor_menu_motion.pattern_phase;
@@ -4532,7 +4567,7 @@ static void overlay_render(void) {
       if (!waiting && (!custom_gameplan_exhibition || side == 0) && (!manager_render_plan_active||manager_render_plan.plan_editable))
         for (uint32_t action = 0;
              action < PES_PREMATCH_GAMEPLAN_ACTION_COUNT; action++) {
-          const char *action_label = manager_render_plan_active && action==2 ? "TACTIC" : action == 2 && pes_controller_live_gameplan_active()
+          const char *action_label = (manager_render_plan_active || mini_soccer_active()) && action==2 ? "TACTIC" : action == 2 && pes_controller_live_gameplan_active()
                                          ? "PRESET LOCKED" : action_labels[action];
           const float width = measure_efootball_line(
               action_label, (int)strlen(action_label),
@@ -4553,7 +4588,7 @@ static void overlay_render(void) {
       prematch_gameplan_focus_text_first_quad[side] = quads;
       line_quads = 0;
       if (!waiting && (!custom_gameplan_exhibition || side == 0) && (!manager_render_plan_active||manager_render_plan.plan_editable)) {
-        const char *focused_action = manager_render_plan_active && root_focus==2 ? "TACTIC" : root_focus == 2 && pes_controller_live_gameplan_active()
+        const char *focused_action = (manager_render_plan_active || mini_soccer_active()) && root_focus==2 ? "TACTIC" : root_focus == 2 && pes_controller_live_gameplan_active()
                                         ? "PRESET LOCKED" : action_labels[root_focus];
         const float focused_action_w = measure_efootball_line(
             focused_action, (int)strlen(focused_action), action_gh,
@@ -7840,9 +7875,6 @@ static void overlay_render(void) {
       const float x = 0.035f * (float)screen_width +
                       (action_w + action_gap) * (float)action;
       const char *label = action_labels[action];
-#if PES_MINI_SOCCER_EXPERIMENT
-      if (action == 3u && mini_soccer_active()) label = "6V6 RULES";
-#endif
       const float width = measure_efootball_line(
           label, (int)strlen(label), action_label_gh, EFOOTBALL_FONT_BOLD);
       line_quads = emit_efootball_line(
@@ -9590,9 +9622,6 @@ static void overlay_render(void) {
       const float y = 0.780f * screen_height;
       float gh = screen_height / 31.0f;
       const char *label = labels[i];
-#if PES_MINI_SOCCER_EXPERIMENT
-      if (i == 0 && mini_soccer_active()) label = "6V6 RULES";
-#endif
       const float measured = measure_efootball_line(
           label, (int)strlen(label), gh, EFOOTBALL_FONT_STENCIL);
       if (measured > w - 0.020f * screen_width)
@@ -11085,7 +11114,7 @@ overlay_geometry_ready:
       for (uint32_t action = 0;
            action < (uint32_t)prematch_gameplan_action_frame_quads[side];
            action++) {
-        const int enabled = !(action == 2u && pes_controller_live_gameplan_active());
+        const int enabled = !(action == 2u && pes_controller_live_gameplan_active() && !mini_soccer_active());
         fnx_bright_button_color(FNX_BUTTON_FRAME, action == focus, enabled);
         glDrawArrays(GL_TRIANGLES,
                      (prematch_gameplan_action_frame_first_quad[side] + action) * 6,
@@ -11101,7 +11130,7 @@ overlay_geometry_ready:
       for (uint32_t action = 0;
            action < (uint32_t)prematch_gameplan_action_quads[side];
            action++) {
-        const int enabled = !(action == 2u && pes_controller_live_gameplan_active());
+        const int enabled = !(action == 2u && pes_controller_live_gameplan_active() && !mini_soccer_active());
         fnx_bright_button_color(FNX_BUTTON_FILL, action == focus, enabled);
         glDrawArrays(GL_TRIANGLES,
                      (prematch_gameplan_action_first_quad[side] + action) * 6,
@@ -11287,7 +11316,7 @@ overlay_geometry_ready:
     for (uint32_t side = 0; side < custom_gameplan_sides; side++) {
       const int enabled = !(
           pes_controller_custom_prematch_gameplan_root_focus(side) == 2u &&
-          pes_controller_live_gameplan_active());
+          pes_controller_live_gameplan_active() && !mini_soccer_active());
       fnx_bright_button_color(FNX_BUTTON_TEXT, 1, enabled);
       glDrawArrays(GL_TRIANGLES,
                    prematch_gameplan_focus_text_first_quad[side] * 6,
@@ -11295,7 +11324,7 @@ overlay_geometry_ready:
       const uint32_t focus = pes_controller_custom_prematch_gameplan_root_focus(side);
       for (uint32_t action = 0; action < 4u; action++) {
         fnx_bright_button_color(FNX_BUTTON_TEXT, action == focus,
-            !(action == 2u && pes_controller_live_gameplan_active()));
+            !(action == 2u && pes_controller_live_gameplan_active() && !mini_soccer_active()));
         glDrawArrays(GL_TRIANGLES, prematch_gameplan_action_text_first[side][action] * 6,
                      prematch_gameplan_action_text_count[side][action] * 6);
       }

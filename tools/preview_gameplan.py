@@ -100,6 +100,13 @@ int main(void) {
   capture("09-preset-confirmations");
   views[0].step=views[1].step=3;capture("10-preset-success");
   views[1].step=4;fd_copy(views[1].status,96,"PRESET 01 COULD NOT BE LOADED");capture("11-preset-error");
+  panel(0,PES_PREMATCH_GAMEPLAN_PAGE_TACTIC,"TACTIC","");views[0].count=1;views[0].focus=0;
+  fd_copy(views[0].rows[0].label,96,"PLAYING STYLE");fd_copy(views[0].rows[0].value,96,"< ATTACKING >");views[0].rows[0].icon=5;
+  panel(1,PES_PREMATCH_GAMEPLAN_PAGE_FORMATION,"CHOOSE SHAPE","CURRENT SHAPE / 2-3-1");
+  views[1].picker=1;views[1].count=4;views[1].focus=1;
+  const char *mini_shapes[]={"2-3-1","3-2-1","2-2-2","RESET DEFAULT"};
+  for(int i=0;i<4;i++){fd_copy(views[1].rows[i].label,96,mini_shapes[i]);views[1].rows[i].icon=11;}
+  views[1].rows[0].assigned=1;capture("13-mini-tactic-shapes");
   return 0;
 }
 '''

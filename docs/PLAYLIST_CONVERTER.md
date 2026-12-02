@@ -1,5 +1,25 @@
 # FootballNX Playlist Converter 1.0.0
 
+## Browser version
+
+The companion [Playlist Web](../tools/playlist-web/README.md) is a static
+HTML/JS site with local WebAssembly conversion, MP3 verification, previews,
+and ZIP downloads. It uses the same output audio profile below without an
+upload API or conversion backend. Engine loading requires internet; media
+is processed only on the user's device. Limits are 128 MiB per file, 128
+files, and 192 MiB retained output. The converter EXE remains suitable for
+larger inputs.
+
+On 3 November 2026, Chrome desktop tests verified actual WAV and mislabeled
+AAC/MP4 conversion with independent full native decoding, silent/corrupt input
+handling, ZIP contents, cancel/retry, and no conversion before confirmation.
+Controls fit 1024x576, 390x844 and 320x568 viewports. Recorded external traffic
+consisted only of GET requests for the two pinned jsDelivr engine files;
+there were no uploads or browser script errors. These are desktop Chrome
+checks, not physical Android/iOS validation.
+
+## Windows version
+
 The Windows x64 converter turns supported local audio/video files into actual
 MPEG-1 Layer III audio: 48 kHz, stereo, constant 192 kbit/s. This is the MP3
 profile validated for the menu playlist in [v122](CUSTOM_PLAYLIST_V122.md).

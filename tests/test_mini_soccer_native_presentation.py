@@ -36,6 +36,8 @@ def adapter(tmp_path_factory, request):
 static int active;
 int mini_soccer_active(void) { return PES_MINI_SOCCER_EXPERIMENT && active; }
 void set_active(int value) { active = value; }
+float observed_field_gain;
+void mini_soccer_audio_field_gain(float value) { observed_field_gain=value; }
 '''
     code += SOURCE.read_text(encoding="utf-8").replace("static ", "")
     code += r'''
@@ -72,6 +74,7 @@ int32_t test_category_pipeline(const char *name, float volume) {
 int32_t init_audio(void) { ++init_calls; init_sequence=++sequence; return init_result; }
 void reset_probe(void) {
   active=0; calls=0; category_result=0; init_calls=0; init_result=0;
+  observed_field_gain=-1.0f;
   diagnostic_enabled=0; diagnostic_calls=0; last_category_null=0;
   last_category[0]=0; last_volume=-1.0f; sequence=0; category_sequence=0; init_sequence=0;
   mini_presentation_chant_preference=1;
@@ -87,6 +90,7 @@ void reset_probe(void) {
     cfile.write_text(code, encoding="utf-8")
     flags = ["-nostdlib", "-Wl,--entry,0"] if os.name == "nt" else []
     subprocess.run([compiler, "-shared", "-std=c11", "-O2", "-fno-builtin",
+                    "-I", str(ROOT / "source"),
                     *flags, str(cfile), "-o", str(library)],
                    check=True, capture_output=True, text=True)
     dll_dir = os.add_dll_directory(str(Path(compiler).parent)) if os.name == "nt" else None
@@ -114,6 +118,21 @@ void reset_probe(void) {
 
 def scalar(lib, name, kind=ctypes.c_int):
     return kind.in_dll(lib, name)
+
+
+def test_observe_only_successful_field_gain_without_mutating_native(adapter):
+    adapter.reset_probe()
+    adapter.set_active(1)
+    for volume in (0.0, 0.25, 1.0):
+        assert adapter.test_category_pipeline(b"OptVol_On_the_Field", volume) == 0
+        assert scalar(adapter, "last_volume", ctypes.c_float).value == volume
+        assert scalar(adapter, "observed_field_gain", ctypes.c_float).value == volume
+    scalar(adapter, "category_result").value = -1
+    assert adapter.test_category_pipeline(b"OptVol_On_the_Field", 0.0) == -1
+    assert scalar(adapter, "observed_field_gain", ctypes.c_float).value == 1.0
+    scalar(adapter, "category_result").value = 0
+    adapter.test_category_pipeline(b"OptVol_Crowd", 0.0)
+    assert scalar(adapter, "observed_field_gain", ctypes.c_float).value == 1.0
 
 
 def last_audio_call(lib):

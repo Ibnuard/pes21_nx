@@ -60,9 +60,10 @@ static void prematch_gameplan_refresh_side(uint32_t side) {
   prematch_gameplan_build_formation_label(s);
   prematch_gameplan_detect_preset(s);
 }
-static void exhibition_save_matchplan_sides(uint32_t mask) {
+static int exhibition_save_matchplan_sides(uint32_t mask) {
   for (uint32_t i = 0; i < 2; i++)
     if (mask & (1u << i)) mock_squads[i].saved++;
+  return 1;
 }
 static void prematch_gameplan_swap(uint32_t side) {
   mock_bench_swaps++;
