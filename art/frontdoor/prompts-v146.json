@@ -1,0 +1,55 @@
+{
+  "mode": "built-in image_gen",
+  "assets": [
+    {
+      "art": "art/frontdoor/menu-court-v146.png",
+      "runtime": "data/frontdoor_menu_court.bin",
+      "width": 1672,
+      "height": 941,
+      "prompt": "Use case: ui-mockup game background plate. Generate the CLEAN BACKGROUND ONLY from the approved FootballNX menu concept. Exact 16:9 wide edge-to-edge Nintendo Switch screen. Forget all foreground characters, ball, all branding, all letters, all menu controls and UI copy. Keep the cool-white completely clean blank zone on the left, and the photo-real small fenced turf football pitch at blue hour on the right. Keep the editorial diagonal red top edge separator, very narrow red line, slanting from x=35.5% at top down to x=20.5% around 86% from top where it angles to x=40% at bottom. Shape left fill completely white #FCFDFF, no texture. Right photo styled like reference, quiet dark navy in center for text, floodlights in the distance, the fence and one small unobtrusive goal around the lower right, no additional visual noise. Put playing surface in bottom fourth. Preserve a large calm navy text area right of the diagonal. Absolutely no people or text. This is a raster plate to composite the real menu labels and separate moving character cutouts onto later."
+    },
+    {
+      "art": "art/frontdoor/menu-mini-soccer-v146.png",
+      "runtime": "data/main_menu_portrait_mini_soccer.bin",
+      "width": 1254,
+      "height": 1254,
+      "prompt": "Use case: background-extraction. Isolate the two fictional adult football players playing on the right and their single football from the supplied approved FootballNX mockup, as one true transparent PNG cutout for a game UI compositor. Preserve white/navy and red unbranded kits, position, natural anatomy, action, body direction and proportion of foreground dribbler and supporting opponent. Reconstruct any cropped right arm edge naturally. Preserve both players from top of head through boots and the whole ball. No text or UI. No floor contact shadow, background, fences or scene elements, no checkerboard graphic. Full figures, tight but complete within a near-square portrait composition, modest 4% transparent margins, clean high quality alpha edges. Camera and photo realism match the reference. Don't add brand marks."
+    },
+    {
+      "art": "art/frontdoor/menu-match-v146.png",
+      "runtime": "data/frontdoor_menu_match.bin",
+      "width": 1672,
+      "height": 941,
+      "runtime_width": 1280,
+      "runtime_height": 720,
+      "prompt": "Create one photorealistic subtle background plate for an original Nintendo Switch football game main menu. Wide 16:9 image, edge-to-edge, no typography, logo, overlay, panel, graphic or watermark. A world-class outdoor football stadium viewed at pitch level from the side near midfield, after dusk. A lush real full-size football pitch at the bottom, distant goal and large modern grandstands with thousands of steel-blue unoccupied seats at the back, overhead stadium floodlights softened by atmospheric haze. Keep the pitch-level perspective and sense of scale. No spectator faces or people. No fence enclosing a small court. Use the same cinematic deep-navy and cobalt blue evening color grade shared across a FootballNX menu set, neutral shadows and subtle red highlights where appropriate. The menu composites bright white text at x 32 to 55 percent and y 34 to 55 percent, and a large pre-existing player cutout at x 60 to 98 percent. Therefore reserve dark uncluttered air at x 31 to 57 percent; put the interesting environmental details higher or farther back, near right edge, and under the future cutout near bottom. Make foreground intact and realistic with gentle falloff. Photographic fine detail. No humans anywhere and no team branding. The full canvas must be a continuous photograph with no white area or transparent gaps."
+    },
+    {
+      "art": "art/frontdoor/menu-modes-v146.png",
+      "runtime": "data/frontdoor_menu_modes.bin",
+      "width": 1672,
+      "height": 941,
+      "runtime_width": 1280,
+      "runtime_height": 720,
+      "prompt": "Create one photorealistic subtle background plate for an original Nintendo Switch football game main menu. Wide 16:9 image, edge-to-edge, no typography, logo, overlay, panel, graphic or watermark. The interior of a modern football trophy gallery at a stadium, from ground-level. Deep blue architecture, a prominent silver football cup in a softly spotlit recessed display toward the high right, two other distant indistinct trophies farther back, and subtle red architectural lighting. These are original cup shapes, with no distinctive real trophy design. No players or people. Premium football tournament presentation. Use the same cinematic deep-navy and cobalt blue evening color grade shared across a FootballNX menu set, neutral shadows and subtle red highlights where appropriate. The menu composites bright white text at x 32 to 55 percent and y 34 to 55 percent, and a large pre-existing player cutout at x 60 to 98 percent. Therefore reserve dark uncluttered air at x 31 to 57 percent; put the interesting environmental details higher or farther back, near right edge, and under the future cutout near bottom. Make foreground intact and realistic with gentle falloff. Photographic fine detail. No humans anywhere and no team branding. The full canvas must be a continuous photograph with no white area or transparent gaps."
+    },
+    {
+      "art": "art/frontdoor/menu-settings-v146.png",
+      "runtime": "data/frontdoor_menu_settings.bin",
+      "width": 1672,
+      "height": 941,
+      "runtime_width": 1280,
+      "runtime_height": 720,
+      "prompt": "Create one photorealistic subtle background plate for an original Nintendo Switch football game main menu. Wide 16:9 image, edge-to-edge, no typography, logo, overlay, panel, graphic or watermark. A professional football club's dark blue dressing room used for tactical preparation. Ground-level 24mm photograph looking across it, with understated wooden benches and neat dark kit lockers on the right, a large practical magnetic football tactics board high on the right wall and thin red LED accents. No writing on the board, only a simple small pitch diagram. No people. Use the same cinematic deep-navy and cobalt blue evening color grade shared across a FootballNX menu set, neutral shadows and subtle red highlights where appropriate. The menu composites bright white text at x 32 to 55 percent and y 34 to 55 percent, and a large pre-existing player cutout at x 60 to 98 percent. Therefore reserve dark uncluttered air at x 31 to 57 percent; put the interesting environmental details higher or farther back, near right edge, and under the future cutout near bottom. Make foreground intact and realistic with gentle falloff. Photographic fine detail. No humans anywhere and no team branding. The full canvas must be a continuous photograph with no white area or transparent gaps."
+    },
+    {
+      "art": "art/frontdoor/menu-credits-v146.png",
+      "runtime": "data/frontdoor_menu_credits.bin",
+      "width": 1672,
+      "height": 941,
+      "runtime_width": 1280,
+      "runtime_height": 720,
+      "prompt": "Create one photorealistic subtle background plate for an original Nintendo Switch football game main menu. Wide 16:9 image, edge-to-edge, no typography, logo, overlay, panel, graphic or watermark. A grounded film production environment inside a football stadium, photographed from ground-level behind the touchline at blue hour. On the right and background are clearly readable silhouettes of professional video cameras on tripods, a softly lit empty production booth and distant grandstand, hints of red tally lights. Empty of people. Make it feel like the team behind a football broadcast. Use the same cinematic deep-navy and cobalt blue evening color grade shared across a FootballNX menu set, neutral shadows and subtle red highlights where appropriate. The menu composites bright white text at x 32 to 55 percent and y 34 to 55 percent, and a large pre-existing player cutout at x 60 to 98 percent. Therefore reserve dark uncluttered air at x 31 to 57 percent; put the interesting environmental details higher or farther back, near right edge, and under the future cutout near bottom. Make foreground intact and realistic with gentle falloff. Photographic fine detail. No humans anywhere and no team branding. The full canvas must be a continuous photograph with no white area or transparent gaps."
+    }
+  ]
+}

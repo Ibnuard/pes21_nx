@@ -8,6 +8,7 @@
 static uint32_t mini_footballer_installed, mini_footballer_selected;
 static uint32_t mini_footballer_seed, mini_footballer_member = 255u;
 static uint32_t mini_footballer_waiting_plan;
+static uint32_t mini_footballer_use_live_entry;
 static uint32_t mini_footballer_actor = 255u;
 static const void *(*mini_footballer_get_orders)(const void *, uint32_t);
 static uint32_t (*mini_footballer_get_player)(const void *, uint32_t);
@@ -46,6 +47,7 @@ static void mini_soccer_footballer_prepare_match(uint32_t seed) {
   /* The pre-match Hub may leave a ready mapping from its preview. A loader
    * query before the next Pre import must not select from that older lineup. */
   mini_footballer_waiting_plan = 1u;
+  mini_footballer_use_live_entry = 0u;
   /* Keep only the restoration identity, never dereference it here. A rematch
    * may reuse the same live registry before tmpdb reload; losing the original
    * support profile here would then capture our own FIXED setting as native. */
@@ -70,6 +72,10 @@ static uint32_t mini_footballer_resolve(void) {
   const MiniSoccerNativeTeam *team = &mini_soccer_native_teams[0];
   if (mini_footballer_waiting_plan || !team->ready ||
       mini_soccer_players_setup_failed()) return 255u;
+  const void *global = mini_soccer_native_registry
+      ? mini_soccer_native_registry() : NULL;
+  const uint8_t *match = global ? mini_footballer_pointer(global, 0x4f0u) : NULL;
+  if (!match) match = mini_soccer_native_match_info;
   if (mini_footballer_member == 255u) {
     uint32_t choices[6], count = 0;
     for (uint32_t actor = 0; actor < 11u; ++actor) {
@@ -77,8 +83,7 @@ static uint32_t mini_footballer_resolve(void) {
           team->plan_slot[actor] == 0u || team->member_id[actor] >= 40u)
         continue;
       /* Admission alone is insufficient after a red card or injury. */
-      if (mini_soccer_native_match_info &&
-          !((const uint8_t *)mini_soccer_native_match_info)[0x1708u + actor])
+      if (match && !match[0x1708u + actor])
         continue;
       if (count < 6u) choices[count++] = actor;
     }
@@ -89,16 +94,15 @@ static uint32_t mini_footballer_resolve(void) {
     mini_footballer_actor = choices[random % count];
     mini_footballer_member = team->member_id[mini_footballer_actor];
   }
-  const void *global = mini_soccer_native_registry
-      ? mini_soccer_native_registry() : NULL;
   const void *orders = global && mini_footballer_get_orders
       ? mini_footballer_get_orders(global, 0u) : NULL;
   const uint32_t actor = orders && mini_footballer_get_player
       ? mini_footballer_get_player(orders, mini_footballer_member)
       : mini_footballer_actor;
-  if (actor >= 11u || !(team->admitted & (1u << actor))) return 255u;
-  if (mini_soccer_native_match_info &&
-      !((const uint8_t *)mini_soccer_native_match_info)[0x1708u + actor])
+  if (actor >= 11u || (!mini_footballer_use_live_entry && !(team->admitted & (1u << actor))))
+    return 255u;
+  if (mini_footballer_use_live_entry && !match) return 255u;
+  if (match && !match[0x1708u + actor])
     return 255u;
   return actor;
 }
@@ -119,7 +123,7 @@ static uint32_t mini_footballer_home_slot(const void *info) {
     if (cursor[0] != 0u || cursor[6] || cursor[0x0d] ||
         mini_footballer_read(cursor, 0x10u) != 0u) continue;
     /* Ambiguous extra HOME owners must not become additional human actors. */
-    if (slot != 24u) return 24u;
+    if (slot != 24u) return 25u;
     slot = i;
   }
   return slot;

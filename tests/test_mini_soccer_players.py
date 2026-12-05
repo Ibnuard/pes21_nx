@@ -28,6 +28,8 @@ def adapter(tmp_path_factory):
     folder = tmp_path_factory.mktemp("mini-admission")
     source = SOURCE.read_text(encoding="utf-8")
     code = '#include "mini_soccer.h"\n#include <string.h>\n'
+    code += 'static int weekly_knockout;\nvoid set_weekly_knockout(int x){weekly_knockout=x;}\n'
+    code += 'int mini_story_knockout_active(void){return weekly_knockout;}\n'
     code += 'void set_active(int x){if(x){mini_soccer_set_capability(MINI_SOCCER_REQUIRED_CAPS,1);mini_soccer_begin();}else mini_soccer_end();}\n'
     code += source.split("static void mini_soccer_players_install", 1)[0].replace("static ", "")
     code += r'''

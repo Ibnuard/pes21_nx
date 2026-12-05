@@ -25,7 +25,8 @@ class PauseSkinTests(unittest.TestCase):
         self.assertIn('__atomic_exchange_n(&match_pause_custom_action', update)
         self.assertNotIn('__atomic_store_n(&match_pause_custom_action, 0', update)
         self.assertIn('match_pause_choice_touch(window, event)', update)
-        self.assertIn('match_pause_pad_event_back(window)', update)
+        self.assertIn('match_pause_resume_play(window)', update)
+        self.assertIn('match_pause_pad_event_back', function(hooks, 'match_pause_resume_play'))
 
     def test_analog_repeat_and_pointerless_input_path_exist(self):
         shim = (ROOT / 'source/android_shim.c').read_text()

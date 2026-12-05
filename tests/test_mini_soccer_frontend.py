@@ -104,12 +104,9 @@ def test_experimental_menu_dispatch_rejection_retry_and_regular_exhibition(tmp_p
 #undef main
 int main(void) {
   competition_frontend_open_match_mode();
-  assert(competition_frontend_item_count() == 3);
-  assert(!strcmp(competition_frontend_item_label(2), "MINI SOCCER"));
-  assert(!competition_frontend_item_label(3)[0]);
-  press(BUTTON_DOWN);press(BUTTON_DOWN);
-  assert(competition_frontend_focus() == 2);
-  competition_frontend_pad_event(BUTTON_A,0);
+  assert(competition_frontend_item_count() == 2u);
+  assert(!competition_frontend_item_label(2)[0]);
+  competition_frontend_open_mini_modes(0u);
   assert(competition_frontend_state() == COMPETITION_FRONTEND_MINI_MODES);
   assert(!strcmp(competition_frontend_title(), "MINI SOCCER"));
   assert(competition_frontend_item_count() == 3u);
@@ -149,8 +146,7 @@ int main(void) {
   assert(!competition_frontend_mini_players_open());
   assert(!competition_frontend_mini_players_pending());
 
-  competition_frontend_open_match_mode();
-  press(BUTTON_DOWN);press(BUTTON_DOWN);press(BUTTON_A);
+  competition_frontend_open_mini_modes(0u);
   press(BUTTON_A);
   press(BUTTON_LEFT);press(BUTTON_LEFT);
   assert(competition_frontend_mini_player_count() == 1);
@@ -220,18 +216,20 @@ int main(void) {
   competition_frontend_match_action_result(0);
   assert(competition_frontend_focus() == 1);
   assert(!competition_frontend_mini_players_open());
-  press(BUTTON_DOWN);press(BUTTON_A);press(BUTTON_A);press(BUTTON_A);
+  competition_frontend_open_mini_modes(0u);
+  press(BUTTON_A);press(BUTTON_A);
   assert(competition_frontend_mini_players_pending());
   competition_frontend_close();
   assert(!competition_frontend_mini_players_open());
   assert(!competition_frontend_mini_players_pending());
   assert(!competition_frontend_take_action());
   competition_frontend_finish_close();
-  competition_frontend_open_match_mode();
-  press(BUTTON_DOWN);press(BUTTON_DOWN);press(BUTTON_A);
+  competition_frontend_open_mini_modes(0u);
   press(BUTTON_B);
-  assert(competition_frontend_state() == COMPETITION_FRONTEND_MATCH_MODE);
-  assert(competition_frontend_focus() == 2u);
+  assert(competition_frontend_closing());
+  competition_frontend_finish_close();
+  assert(competition_frontend_state() == COMPETITION_FRONTEND_NONE);
+  competition_frontend_open_mini_modes(0u);
   press(BUTTON_A);press(BUTTON_A);
   competition_frontend_open_modes();
   assert(!competition_frontend_mini_players_open());
@@ -253,8 +251,7 @@ static MiniSoccerCompetition before;
 
 static void open_mini(void) {
   competition_frontend_close();competition_frontend_finish_close();
-  competition_frontend_open_match_mode();
-  press(BUTTON_DOWN);press(BUTTON_DOWN);press(BUTTON_A);
+  competition_frontend_open_mini_modes(0u);
   assert(competition_frontend_state() == COMPETITION_FRONTEND_MINI_MODES);
   assert(!competition_frontend_mini_players_open());
 }
@@ -379,12 +376,25 @@ int main(void) {
   MiniStoryView story;
   competition_frontend_story_view(&story);
   assert(competition_frontend_state() == COMPETITION_FRONTEND_MINI_STORY);
+  assert(story.page == MINI_STORY_LANDING && story.focus == 0u);
+  press(BUTTON_DOWN);press(BUTTON_A);
+  competition_frontend_story_view(&story);
+  assert(story.page == MINI_STORY_SLOTS && story.loading_slot);
+  assert(!story.slots[0].occupied && !story.slots[1].occupied && !story.slots[2].occupied);
+  press(BUTTON_A);
+  assert(strstr(competition_frontend_status(), "SLOT IS EMPTY"));
+  press(BUTTON_B);press(BUTTON_UP);press(BUTTON_A);
+  competition_frontend_story_view(&story);
+  assert(story.page == MINI_STORY_SLOTS && !story.loading_slot && story.focus == 0u);
+  press(BUTTON_A);
+  competition_frontend_story_view(&story);
   assert(story.page == MINI_STORY_CREATE && !story.ready);
   assert(!competition_frontend_cup_team_picker_active());
   assert(!competition_frontend_take_action());
-  competition_frontend_story_set_model_preview(1);
   press(1u << 7);
   assert(!competition_frontend_take_action());
+  competition_frontend_story_view(&story);
+  assert(story.page == MINI_STORY_CREATE && story.focus == 0u);
   press(BUTTON_A);
   assert(competition_frontend_take_action() == COMPETITION_ACTION_MINI_STORY_NAME);
   competition_frontend_story_name_result("Ari Pratama");
@@ -395,9 +405,8 @@ int main(void) {
   assert(!mini_story_save_exists());
   competition_frontend_story_view(&story);
   assert(story.page == MINI_STORY_SHIRT && story.player.shirt == 28u);
-  assert(story.model_preview);
   press(1u << 7);
-  assert(competition_frontend_take_action() == COMPETITION_ACTION_MINI_STORY_MODEL);
+  assert(!competition_frontend_take_action());
   competition_frontend_story_view(&story);
   assert(story.page == MINI_STORY_SHIRT && story.player.shirt == 28u);
   press(BUTTON_A);
@@ -408,32 +417,110 @@ int main(void) {
   assert(mini_story_load(&saved_story));
   assert(saved_story.season.selected_team == story_team);
   assert(!strcmp(saved_story.player.name, "Ari Pratama"));
-  press(1u << 7);
-  assert(competition_frontend_take_action() == COMPETITION_ACTION_MINI_STORY_MODEL);
-  competition_frontend_story_set_model_preview(0);
+  press(BUTTON_Y);
+  assert(!competition_frontend_take_action());
+  assert(strstr(competition_frontend_status(), "STORY SAVED"));
   press(1u << 7);
   assert(!competition_frontend_take_action());
-  press(BUTTON_A);
+  press(BUTTON_A);press(BUTTON_A);
   competition_frontend_story_view(&story);
-  assert(story.page == MINI_STORY_HUB && !competition_frontend_take_action());
+  assert(story.page == MINI_STORY_TOURNAMENT && !competition_frontend_take_action());
   assert(strstr(competition_frontend_status(), "STORY MATCHES ARE UNAVAILABLE"));
-  press(BUTTON_RIGHT);press(BUTTON_RIGHT);press(BUTTON_A);
+  press(BUTTON_B);press(BUTTON_LEFT);press(BUTTON_A);
   competition_frontend_story_view(&story);
-  assert(story.page == MINI_STORY_QUESTS && story.season_goal);
+  assert(story.page == MINI_STORY_QUESTS && story.focus == 0u && story.level_quests[0].target == 3u);
+  press(BUTTON_RIGHT);
+  competition_frontend_story_view(&story);
+  assert(story.focus == 1u && story.level_quests[0].target == 5u);
+  press(BUTTON_LEFT);
+  competition_frontend_story_view(&story);
+  assert(story.focus == 0u);
   press(1u<<5);
   competition_frontend_story_view(&story);
   assert(story.info);
   press(BUTTON_B);press(BUTTON_B);
   competition_frontend_story_view(&story);
-  assert(story.page == MINI_STORY_HUB && story.focus == 0u);
+  assert(story.page == MINI_STORY_HUB && story.focus == 3u);
+  competition_frontend_story_set_ready(1);
+  press(BUTTON_RIGHT);press(BUTTON_A);press(BUTTON_A);
+  assert(competition_frontend_take_action() == COMPETITION_ACTION_MINI_STORY_MATCH);
+  MiniStoryFixture fixture;
+  MiniStoryPlayer story_player;
+  assert(competition_frontend_story_fixture(&fixture, &story_player, NULL));
+  assert(fixture.home == story_team && fixture.away == story.opponent);
+  assert(fixture.week == 1u && fixture.length == 5u && !fixture.starter && fixture.deadline == 55u);
+  assert(!strcmp(story_player.name, "Ari Pratama"));
+  competition_frontend_story_handoff_result(0);
+  assert(competition_frontend_state() == COMPETITION_FRONTEND_MINI_STORY);
+  assert(!competition_frontend_story_active());
+  press(BUTTON_A);
+  assert(competition_frontend_take_action() == COMPETITION_ACTION_MINI_STORY_MATCH);
+  competition_frontend_story_handoff_result(1);
+  assert(competition_frontend_state() == COMPETITION_FRONTEND_NONE);
+  const uint16_t actions[MINI_STORY_ACTION_COUNT] = {1u, 5u, 1u, 1u};
+  assert(!competition_frontend_story_result(fixture.away, fixture.home, 2u, 1u, 0u, 73u, actions));
+  assert(!competition_frontend_story_result(fixture.home, fixture.away, 1u, 1u, 0u, 73u, actions));
+  assert(competition_frontend_story_result(fixture.home, fixture.away, 1u, 1u, fixture.home, 73u, actions));
+  assert(!competition_frontend_story_result(fixture.home, fixture.away, 1u, 1u, fixture.home, 73u, actions));
+  competition_frontend_mini_restore_after_match();
+  competition_frontend_story_view(&story);
+  assert(story.page == MINI_STORY_RECEIPT && story.xp == 25u && story.quest_reward_xp == 9u && story.result.entry_minute == 73u);
+  press(0);
+  press(BUTTON_A);
+  competition_frontend_story_view(&story);
+  assert(story.page == MINI_STORY_TOURNAMENT && story.round == 1u && story.cash);
+  assert(story.bracket[0].winner == story_team);
+  press(BUTTON_B);press(BUTTON_RIGHT);press(BUTTON_RIGHT);press(BUTTON_A);
+  competition_frontend_story_view(&story);
+  assert(story.page == MINI_STORY_UPGRADE && story.costs[0] && story.cash > story.costs[0]);
+  for (unsigned i=0u;i<4u;++i) press(BUTTON_DOWN);
+  competition_frontend_story_view(&story);
+  assert(story.focus == MINI_STORY_ACCELERATION);
+  for (unsigned i=0u;i<4u;++i) press(BUTTON_UP);
+  const unsigned balance = story.cash, cost = story.costs[0], rating = story.ratings[0];
+  press(BUTTON_A);
+  competition_frontend_story_view(&story);
+  assert(story.cash == balance - cost && story.ratings[0] == rating + 1u);
+  press(BUTTON_B);press(BUTTON_LEFT);press(BUTTON_A);
+  assert(competition_frontend_take_action() == COMPETITION_ACTION_MINI_STORY_MATCH);
+  assert(competition_frontend_story_fixture(&fixture, NULL, NULL));
+  assert(fixture.kind == MINI_STORY_TRAINING && fixture.starter && fixture.length == 3u);
+  competition_frontend_story_handoff_result(1);
+  assert(fixture.ratings[0] == rating + 1u);
+  assert(competition_frontend_story_result(fixture.home, fixture.away, 2u, 1u, 0u, 0u, actions));
+  competition_frontend_mini_restore_after_match();
+  press(0);press(BUTTON_A);
   press(BUTTON_B);press(BUTTON_A);
+  competition_frontend_story_view(&story);
+  assert(story.page == MINI_STORY_SLOTS && story.loading_slot && story.focus == 0u);
+  assert(story.slots[0].available && story.slots[0].xp == 33u);
+  press(BUTTON_A);
   competition_frontend_story_view(&story);
   assert(story.page == MINI_STORY_HUB && story.club == story_team);
   assert(!strcmp(story.player.name, "Ari Pratama"));
-  press(BUTTON_B);press(BUTTON_X);
+  press(BUTTON_B);press(BUTTON_UP);press(BUTTON_A);
+  competition_frontend_story_view(&story);
+  assert(story.page == MINI_STORY_SLOTS && !story.loading_slot && story.focus == 1u);
+  press(BUTTON_UP);press(BUTTON_A);
+  competition_frontend_story_view(&story);
+  assert(story.replace_confirm && story.focus == 0u);
+  press(BUTTON_B);press(BUTTON_UP);press(BUTTON_A);
+  competition_frontend_story_name_result("Second Career");
+  for (unsigned row=0; row<6u; ++row) press(BUTTON_DOWN);
+  press(BUTTON_A);
+  choose_first_club();
+  press(BUTTON_A);
+  assert(mini_story_load_slot(2u, &saved_story));
+  assert(!strcmp(saved_story.player.name, "Second Career"));
+  assert(!mini_story_slot_exists(1u));
+  press(BUTTON_B);press(BUTTON_A);press(BUTTON_UP);press(BUTTON_A);
+  competition_frontend_story_view(&story);
+  assert(story.page == MINI_STORY_HUB && !strcmp(story.player.name, "Second Career"));
+  press(BUTTON_B);press(BUTTON_B);press(BUTTON_X);
   competition_frontend_story_view(&story);
   assert(story.page == MINI_STORY_CREATE && !story.player.name[0]);
   assert(mini_story_load(&saved_story) && saved_story.season.selected_team == story_team);
+  assert(saved_story.xp == 33u && !strcmp(saved_story.player.name, "Ari Pratama"));
   return 0;
 }
 ''', encoding="utf-8")
@@ -460,7 +547,7 @@ static void mini_soccer_pitch_reset_scene(void) {reset_pitch++;}
 static void mini_soccer_footballer_end(void) {}
 static void main_menu_activate_mini_fixture(int footballer) {mini_routes++;last_footballer=footballer;}
 static void main_menu_activate_story_bench_test(void) {mini_routes++;}
-void competition_frontend_story_handoff_result(int opened) {assert(!opened);}
+static void main_menu_activate_story_match(void) {mini_routes++;}
 static int main_menu_show_two_controller_support(int preserve) {
   assert(preserve==1);gates++;return connected;
 }

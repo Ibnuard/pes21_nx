@@ -42,6 +42,7 @@ C_PREFIX = r'''
 #include "efootball_font_atlas.h"
 #include "badge_atlas.h"
 #include "switch_button_assets.h"
+#include "main_menu_layout.h"
 #include "ue4_hooks.h"
 typedef float GLfloat;
 typedef unsigned int GLuint;
@@ -258,6 +259,7 @@ def build_driver(source, logos=()):
         "master_league_cards_tex": 50, "master_league_icons_tex": 51,
         "master_league_headers_tex": 52, "master_league_emblems_tex": 53,
         "cup_pearl_tex": 54, "cup_news_tex": 55, "main_menu_brand_tex": 56,
+        "frontdoor_menu_icons_tex": 80,
         "competition_actions_tex": 62}
     initialize = "static void initialize_gl(void) {\n" + "\n".join(
         [f"gl.{name}={i};" for i, name in enumerate(uniforms, 1)] +

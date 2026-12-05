@@ -46,29 +46,47 @@ enum {
   COMPETITION_ACTION_MINI_STORY_NAME = 12,
   COMPETITION_ACTION_MINI_STORY_MATCH = 13,
   COMPETITION_ACTION_MINI_STORY_BENCH_TEST = 14,
-  COMPETITION_ACTION_MINI_STORY_MODEL = 15,
 };
 
 typedef enum {
   MINI_STORY_CREATE, MINI_STORY_SHIRT, MINI_STORY_HUB, MINI_STORY_QUESTS,
   MINI_STORY_RECAP, MINI_STORY_RECEIPT,
+  MINI_STORY_LANDING, MINI_STORY_SLOTS,
+  MINI_STORY_TOURNAMENT, MINI_STORY_UPGRADE,
 } MiniStoryPage;
+
+enum { MINI_STORY_CREATE_FACE = 1, MINI_STORY_CREATE_HAIR = 2 };
+
+typedef struct {
+  char name[MINI_STORY_NAME_CAPACITY];
+  uint32_t club, day, xp;
+  uint8_t available, occupied;
+} MiniStorySlotView;
 
 typedef struct {
   MiniStoryPage page;
   MiniStoryPlayer player;
   MiniStoryResult result;
   uint32_t club, opponent, day, xp, overall, place, goals, minutes;
-  unsigned quest_goal, quest_count, season_goal, season_count;
+  uint32_t cash, prize, champion, titles, wins;
+  uint8_t round, seed_ovr, difficulty;
+  uint8_t ratings[MINI_STORY_RATING_COUNT];
+  uint16_t costs[MINI_STORY_RATING_COUNT];
+  CupFixture bracket[MINI_STORY_WEEK_TEAMS - 1u];
+  unsigned quest_goal, quest_count, season_goal, season_count, quest_reward_xp;
   MiniStoryAction quest_action, season_action;
-  uint8_t focus, info, ready, training_done, promoted, training_result, model_preview;
+  uint8_t focus, info, ready, training_done, promoted, training_result;
+  uint8_t loading_slot, replace_confirm;
+  uint16_t face_count, hair_count;
+  MiniStorySlotView slots[MINI_STORY_SLOT_COUNT];
+  MiniStoryLevelQuest level_quests[MINI_STORY_QUESTS_PER_LEVEL];
 } MiniStoryView;
+
+void competition_frontend_story_appearance_catalog(unsigned faces, unsigned hairstyles);
 
 void competition_frontend_story_view(MiniStoryView *view);
 void competition_frontend_story_set_ready(int ready);
 void competition_frontend_story_set_bench_test(int ready);
-void competition_frontend_story_set_model_preview(int ready);
-void competition_frontend_story_notice(const char *message);
 int competition_frontend_story_bench_test_available(void);
 void competition_frontend_story_name_result(const char *text);
 int competition_frontend_story_fixture(MiniStoryFixture *fixture, MiniStoryPlayer *player,
@@ -76,7 +94,7 @@ int competition_frontend_story_fixture(MiniStoryFixture *fixture, MiniStoryPlaye
 void competition_frontend_story_handoff_result(int opened);
 int competition_frontend_story_active(void);
 int competition_frontend_story_result(uint32_t home, uint32_t away,
-    unsigned home_goals, unsigned away_goals, unsigned entry,
+    unsigned home_goals, unsigned away_goals, uint32_t shootout_winner, unsigned entry,
     const uint16_t actions[MINI_STORY_ACTION_COUNT]);
 
 void competition_frontend_open_match_mode(void);

@@ -1755,6 +1755,7 @@ static uint32_t append_replay_controller(FakeTouchState *desired,
   const u64 pressed = buttons & ~previous_buttons;
   if (pressed && skip_until_ms <= now_ms) {
     skip_until_ms = now_ms + 90;
+    pes_controller_story_replay_skip_request();
     pes_controller_replay_feedback_set(
         (pressed & HidNpadButton_A) ? PES_REPLAY_FEEDBACK_A_SKIP
                                    : PES_REPLAY_FEEDBACK_SKIP);
@@ -2638,9 +2639,12 @@ void android_input_poll(void) {
   // +/- is a frontend pause request, not a gameplay PadCommand. Process the
   // edge independently of synthetic-context transitions so a frame that
   // enters a native set-play surface cannot swallow it.
+  int pause_during_play = gameplay_active;
+#if PES_MINI_SOCCER_EXPERIMENT
+  pause_during_play |= pes_controller_story_spectating() && pes_controller_match_hud_inplay();
+#endif
   if (native_pad_lab_active && !penalty_active && !cinematic_active &&
-      (gameplay_active ||
-       controller_snapshot.surface == PES_CONTROLLER_SURFACE_SETPLAY))
+      (pause_during_play || controller_snapshot.surface == PES_CONTROLLER_SURFACE_SETPLAY))
     append_native_pause_touch(
         &desired, controller_connected, buttons, previous_hid_buttons,
         controller_connected_p2, buttons_p2, previous_hid_buttons_p2,

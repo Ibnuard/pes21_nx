@@ -29,6 +29,7 @@ def adapter(tmp_path_factory):
     folder = tmp_path_factory.mktemp("mini-footballer")
     core = (ROOT / "source/mini_soccer_players.inc").read_text(encoding="utf-8")
     code = '#include "mini_soccer.h"\n#include <string.h>\n'
+    code += 'static int mini_story_knockout_active(void){return 0;}\n'
     code += core.split("static void mini_soccer_players_install", 1)[0]
     code += r'''
 typedef struct { uintptr_t load_base,load_virtbase; size_t load_size; } so_module;

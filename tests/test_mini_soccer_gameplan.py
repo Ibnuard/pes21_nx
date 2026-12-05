@@ -21,6 +21,9 @@ def test_two_pad_editor_shapes_drag_tactics_and_reopen(tmp_path):
         editor.GameplanEditorTests.doClassCleanups()
     hooks = (ROOT / "source/ue4_hooks.c").read_text()
     source = source[:source.index("static uint32_t previous[2];")]
+    source = "static int story_gameplan_locked;\n" + source.replace(
+        "static int pes_controller_story_gameplan_locked(void) {return 0;}",
+        "static int pes_controller_story_gameplan_locked(void) {return story_gameplan_locked;}")
     source = source.replace(
         "#define prematch_formation_presets fnx_gameplan_shapes\n"
         "#define PREMATCH_FORMATION_PRESET_COUNT FNX_GAMEPLAN_SHAPE_COUNT\n"
@@ -33,6 +36,7 @@ def test_two_pad_editor_shapes_drag_tactics_and_reopen(tmp_path):
     # root routing, tactic mutation and compact-pitch handoff, not copies.
     root_support = r'''
 static uint32_t pause_editor_transition_tick, live_gameplan_returning_to_pause;
+static uint64_t match_gameplan_seen_tick;
 static uint32_t exhibition_gameplan_custom_active, main_menu_2p_selector_postbootstrap_host;
 static uint32_t main_menu_2p_prematch_hub_input_armed[2];
 static unsigned published, footer_calls;
@@ -126,6 +130,18 @@ int main(void) {
   prematch_gameplan_refresh_side(0);a->root_focus=0;tap(0,PES_GAMEPLAN_BUTTON_A);
   assert(a->page==PES_PREMATCH_GAMEPLAN_PAGE_SUBSTITUTE);
   assert(!memcmp(&saved,&mock_squads[0].formation[0],sizeof(saved)));
+  story_gameplan_locked=1;
+  a->page=PES_PREMATCH_GAMEPLAN_PAGE_ROOT;
+  a->root_focus=0;
+  a->waiting=0;
+  live_gameplan_window=(void*)1;
+  match_gameplan_seen_tick=1u;
+  tap(0,PES_GAMEPLAN_BUTTON_A);
+  assert(a->page==PES_PREMATCH_GAMEPLAN_PAGE_ROOT);
+  tap(1,PES_GAMEPLAN_BUTTON_B);
+  assert(!footer_calls);
+  tap(0,PES_GAMEPLAN_BUTTON_B);
+  assert(footer_calls==1 && published==1 && !match_gameplan_seen_tick);
   mini_soccer_end();assert(PREMATCH_ACTIVE_PLAYER_COUNT==11u && PREMATCH_FORMATION_PRESET_COUNT==10u);
   return 0;
 }
@@ -156,6 +172,10 @@ int main(void) {
     source = source.replace("static void mock_set_settings(void *squad,const void *settings) {}",
         "static void mock_set_settings(void *squad,const void *settings) { memcpy(&((MockSquad*)squad)->settings,settings,sizeof(TmpdbMatchPlanSettingsValue)); }")
     support = "\n".join(declarations + moved) + r'''
+#include "competition_frontend.h"
+#define PES_GAMEPLAN_PORTRAIT_STORY UINT32_MAX
+static int mini_story_match_card(uint32_t side, uint32_t order, uint32_t member, MiniStoryPlayer *player) { return 0; }
+void competition_frontend_story_view(MiniStoryView *view) { memset(view,0,sizeof(*view)); }
 static void mini_soccer_capture_squad_plan(uint32_t side,void *squad);
 static void live_gameplan_lock_substitutions(uint32_t side,int commit);
 static void live_gameplan_project_reservations(PrematchGameplanSide *s) {}

@@ -47,7 +47,21 @@ static inline void scene_runtime_begin(void) {
   FILE *file=fopen("scene-runtime.log","wb");
   if (file) {
 #if PES_MINI_SOCCER_EXPERIMENT
-    fputs("FootballNX scene v145 Mini Soccer session\n",file);
+    fputs("FootballNX scene v160 Mini Soccer session\n",file);
+    fputs("stadium v160: PES STADIUM with stock pitch and optimized Konami roof shadows\n",file);
+    fputs("mini v159: native cup shootouts, shared hair color and redesigned Story screens\n",file);
+    fputs("mini v158: Weekly Tournament, NX Cash upgrades and shared character catalogue\n",file);
+    fputs("mini v157: protected Story P1 seat; match-local PLAYER camera selection\n",file);
+    fputs("mini v156: native live PLAYER camera handoff; bottom nameplates during COM vs COM\n",file);
+    fputs("mini v155: Story hands off the native P1 seat through the CursorInfo writer\n",file);
+    fputs("mini v154: Story substitutions are published by the native TeamAI writer and confirmed by match Flow\n",file);
+    fputs("mini v153: on-field portrait; native Story pause return; spectator and player clock rates\n",file);
+    fputs("mini v152: Story portrait; five-minute fixtures; spectator substitutions and controls; starter camera handoff\n",file);
+    fputs("mini v151: streamed PES appearance catalog; level quest EXP; locked official Game Plan\n",file);
+    fputs("mini v150: PES face presets and responsive framing; Story match difficulty and 25 quest levels\n",file);
+    fputs("mini v149: stock PES player mesh in the character editor\n",file);
+    fputs("mini v148: three Story save slots; native PES character preview\n",file);
+    fputs("mini v147: created player 3D preview, match-local profile and career kickoff\n",file);
     fputs("mini v145: A opens Create Player or saved Player Hub\n",file);
     fputs("mini v144: opt-in native Story model preview with temporary body dimensions\n",file);
     fputs("mini v143: Story profile EXP bar; receipt animates from previous total\n",file);
@@ -58,8 +72,9 @@ static inline void scene_runtime_begin(void) {
     fputs("mini v133: single Match entry; Number of Player popup; 1-2 local players before team selection\n",file);
     fputs("mini v131: continuous textured outer ground; urban horizon; forward goal-kick ball with full native run-up\n",file);
 #else
-    fputs("FootballNX scene v145 session\n",file);
+    fputs("FootballNX scene v160 session\n",file);
 #endif
+    fputs("menu v146: animated panel, mode cutouts and scene crossfades; Mini Soccer on main menu\n",file);
     fputs("review v145: longer high-level pressure and one native supporting presser\n",file);
     fputs("review v141: off-ball marking independent of the presser; progressive difficulty and goal-side cover\n",file);
     fputs("review v139: all-position COM pressure nomination; unmarked carrier admission; native selector gates and marking restored\n",file);

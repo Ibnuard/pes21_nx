@@ -14,6 +14,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+MENU_SCENES = (79, 81, 82, 83, 84)
 
 
 def box(draw):
@@ -37,13 +38,13 @@ class FrontdoorVisualTests(unittest.TestCase):
         cls.frames = {p.stem: json.loads(p.read_text()) for p in Path(cls.temp.name).glob('*.json')
                       if p.stem != 'provenance'}
         cls.motion = {p.stem: json.loads(p.read_text()) for p in (Path(cls.temp.name) / 'motion').glob('*.json')
-                      if not p.stem.startswith('pattern-')}
-        cls.pattern = {p.stem: json.loads(p.read_text()) for p in (Path(cls.temp.name) / 'motion').glob('pattern-*.json')}
+                      if not p.stem.startswith('idle-')}
+        cls.idle = {p.stem: json.loads(p.read_text()) for p in (Path(cls.temp.name) / 'motion').glob('idle-*.json')}
         cls.source = (ROOT / 'source/frontdoor_overlay.inc').read_text()
 
     def test_full_flow_fits_native_budgets_and_screen(self):
         # The C driver also checks a vertex-buffer canary and immutable input.
-        self.assertEqual(len(self.frames), 83)
+        self.assertEqual(len(self.frames), 90)
         for name, draws in self.frames.items():
             with self.subTest(frame=name):
                 self.assertLess(len(draws), 384)
@@ -53,10 +54,10 @@ class FrontdoorVisualTests(unittest.TestCase):
                         self.assertGreaterEqual(value, -.001)
                         self.assertLessEqual(value, 1.001)
 
-    def test_story_experience_bar_fills_to_the_starter_threshold(self):
+    def test_story_experience_bar_fills_within_each_level(self):
         for frame, expected in (
-            ('07g-story-zero-exp', 0.0), ('07b-story-hub', 125.0 / 300.0),
-            ('07d-story-result', 180.0 / 300.0), ('07f-story-promotion', 1.0),
+            ('07g-story-zero-exp', 0.0), ('07b-story-hub', 0.0),
+            ('07d-story-result', 5.0 / 25.0), ('07f-story-promotion', 15.0 / 25.0),
         ):
             with self.subTest(frame=frame):
                 tracks = [box(d) for d in self.frames[frame] if d['kind'] == 0
@@ -68,9 +69,25 @@ class FrontdoorVisualTests(unittest.TestCase):
                 if expected:
                     self.assertAlmostEqual(tracks[1][2] - tracks[1][0], .247 * expected, places=4)
 
+    def test_story_quest_bars_show_three_separate_objectives(self):
+        bars = [box(draw) for draw in self.frames['07c-story-quests'] if draw['kind'] == 0]
+        bars = [rect for rect in bars if abs(rect[0] - .534) < .001 and
+                abs(rect[3] - rect[1] - .012) < .001]
+        self.assertEqual(len(bars), 5)
+        for bar, width in zip(bars, [.387, .387, .387, .387/2, .387]):
+            self.assertAlmostEqual(bar[2] - bar[0], width, places=4)
+
     def test_flat_art_is_shared_but_not_master_league_fabric(self):
         for name, draws in self.frames.items():
             with self.subTest(frame=name):
+                scenes = [d for d in draws if d['texture'] in MENU_SCENES and d['kind'] == 2]
+                if scenes:
+                    self.assertEqual(len(scenes), 2 if name == '24-portrait-crossfade' else 1)
+                    for scene in scenes:
+                        self.assertAlmostEqual(box(scene)[0], .15 if scene['texture'] == 79 else 0)
+                        self.assertEqual(box(scene)[1:], (0, 1, 1))
+                    self.assertFalse(any(d['texture'] == 70 for d in draws))
+                    continue
                 background = [d for d in draws if d['texture'] == 70 and d['kind'] == 2]
                 self.assertEqual(len(background), 1)
                 self.assertEqual(box(background[0]), (0, 0, 1, 1))
@@ -133,11 +150,16 @@ class FrontdoorVisualTests(unittest.TestCase):
                 continue
             with self.subTest(frame=name):
                 helpers = [d for d in draws if d['kind'] == 2 and 20 <= d['texture'] <= 37
-                           and not (name.startswith(('06b-', '06c-', '06d-', '06e-', '06f-')) and box(d)[1] < .9)]
+                           and not (name.startswith(('06b-', '06c-', '06d-', '06e-', '06f-',
+                                                     '07a-', '07i-')) and box(d)[1] < .9)]
                 single = name in ('31-credits', '31a-playlist-info', '37-half-time-overview', '39-full-time-overview',
                                   '44-results-missing-stats', '45-results-1080p')
                 self.assertGreaterEqual(len(helpers), 1 if single else 2)
                 self.assertLessEqual(len(helpers), 5)
+                if 'main-menu' in name or name == '24-portrait-crossfade':
+                    self.assertEqual(len(helpers), 2)
+                    self.assertTrue(all(box(d)[0] < .23 and box(d)[1] >= .9269 for d in helpers))
+                    continue
                 for d in helpers:
                     b = box(d)
                     self.assertGreaterEqual(b[1], .9279)
@@ -231,49 +253,99 @@ class FrontdoorVisualTests(unittest.TestCase):
         self.assertFalse(any(d['texture'] == 76 and box(d)[1] < .6 for d in draws))
 
     def test_main_menu_is_five_compact_icon_title_rows_on_the_left(self):
-        for name,focus in [('02-main-menu',0),('03-main-menu-modes',1),
-                           ('04-main-menu-online-league',2),('04-main-menu-settings',3),('05-main-menu-credits',4)]:
+        names = ['02-main-menu', '03-main-menu-modes', '04-main-menu-mini-soccer',
+                 '04-main-menu-settings', '05-main-menu-credits']
+        logos = []
+        for name, portrait, scene in zip(names, (72, 73, 78, 74, 75), (81, 83, 79, 84, 82)):
             draws = self.frames[name]
-            icons = [d for d in draws if d['texture'] == 52 and d['kind'] == 2]
-            labels = [d for d in draws if d['kind'] == 1 and d['texture'] == 2 and box(d)[1] < .9]
+            icons = [d for d in draws if d['texture'] == 80 and d['kind'] == 4]
+            labels = [d for d in draws if d['kind'] == 1 and d['texture'] == 2
+                      and box(d)[0] < .23 and box(d)[1] < .9]
             with self.subTest(frame=name):
                 self.assertEqual(len(icons), 5)
-                self.assertEqual(len(labels), 5)  # No headline or descriptions.
-                y = .327
+                self.assertEqual(len(labels), 5)
+                self.assertEqual([round(d['vertices'][2] * 11) for d in icons], [0, 2, 4, 3, 1])
+                self.assertEqual([d['color'] == [1, 1, 1, 1] for d in icons],
+                                 [row == names.index(name) for row in range(5)])
+                y = .273
                 for i, (icon, label) in enumerate(zip(icons, labels)):
-                    height = .16275 if i == focus else .075
                     ib, lb = box(icon), box(label)
-                    self.assertLess(lb[2], .457)
-                    self.assertAlmostEqual(lb[0], .134, delta=.001)
+                    self.assertLess(lb[2], .231)
+                    self.assertAlmostEqual(lb[0], .093, delta=.001)
                     self.assertLess(ib[2], lb[0])
-                    self.assertAlmostEqual((ib[1] + ib[3]) / 2, y + height / 2, delta=.001)
-                    y += height + .017
-                portraits = [d for d in draws if d['kind'] == 2 and 72 <= d['texture'] <= 75]
-                self.assertTrue(portraits)
-                self.assertGreaterEqual(box(portraits[0])[0], .5599)
+                    self.assertAlmostEqual((ib[1] + ib[3]) / 2, y + .075 / 2, delta=.001)
+                    y += .091
+                self.assertEqual([d['texture'] for d in draws if d['kind'] == 2
+                                  and d['texture'] in (72, 73, 74, 75, 78)], [portrait])
+                self.assertEqual((draws[0]['texture'], draws[0]['color'][3]), (scene, 1))
+                logos.append(next(d for d in draws if d['texture'] == 56 and d['kind'] == 5))
+        self.assertTrue(all(logo == logos[0] for logo in logos))
 
-    def test_menu_motion_reflows_without_overlap_jump_or_frame_rate_dependency(self):
-        # Driver assertions cover retarget continuity, inactive/reentry reset,
-        # normalized weights and equal-time poses at different update rates.
-        self.assertEqual(len(self.motion), 43)
-        def rows(draws):
-            return [box(d) for d in draws if d['kind'] == 0 and d['color'] == [1, 1, 1, 1]
-                    and abs(box(d)[0] - .050) < .001 and abs(box(d)[2] - .457) < .001]
-        for name, draws in self.motion.items():
-            cards = rows(draws)
+    def test_submenus_share_blue_accent_and_distinct_icon_cells(self):
+        for name, expected in {
+            '06-exhibition': [0, 5], '06a-mini-soccer': [0, 2, 8],
+            '08-modes': [2, 6, 7], '08a-league-landing': [9, 10],
+            '08b-cup-landing': [9, 10], '07j-story-landing': [9, 10],
+        }.items():
             with self.subTest(frame=name):
-                self.assertEqual(len(cards), 5)
-                self.assertAlmostEqual(cards[0][1], .327, delta=.001)
-                self.assertAlmostEqual(cards[-1][3], .85775, delta=.001)
-                for prev, nxt in zip(cards, cards[1:]):
-                    self.assertAlmostEqual(nxt[1] - prev[3], .017, delta=.001)
-                for card in cards:
-                    self.assertGreaterEqual(card[3] - card[1], .0749)
-                    self.assertLessEqual(card[3] - card[1], .1629)
-        self.assertEqual(rows(self.motion['retarget-before']), rows(self.motion['retarget-after']))
-        start, end = rows(self.motion['motion-00']), rows(self.motion['motion-08'])
-        self.assertGreater(start[0][3] - start[0][1], 2 * (start[1][3] - start[1][1]))
-        self.assertGreater(end[1][3] - end[1][1], 2 * (end[0][3] - end[0][1]))
+                draws = self.frames[name]
+                self.assertTrue(any(d['kind'] == 0 and d['color'] == [.03, .32, .9, 1] for d in draws))
+                cells = [round(d['vertices'][2] * 11) for d in draws
+                         if d['texture'] == 80 and d['kind'] == 4]
+                self.assertEqual(cells, expected)
+
+    def test_story_model_shares_the_name_and_appearance_editor(self):
+        for frame in ('07h-story-name-with-model', '07i-story-hair-with-model'):
+            draws = self.frames[frame]
+            models = [box(d) for d in draws if d['kind'] == 2 and d['texture'] == 86]
+            self.assertEqual(len(models), 1)
+            self.assertGreater(models[0][0], .049)
+            self.assertLess(models[0][2], .328)
+            buttons = [d for d in draws if d['kind'] == 2 and 20 <= d['texture'] <= 37]
+            self.assertEqual(sum(box(d)[1] >= .9 for d in buttons), 3)
+            arrows = sorted(box(d) for d in buttons if box(d)[1] < .9)
+            if frame == '07i-story-hair-with-model':
+                self.assertEqual(len(arrows), 2)
+                self.assertAlmostEqual(arrows[0][1], arrows[1][1])
+                self.assertLess(arrows[0][2], arrows[1][0])
+            else:
+                self.assertEqual(arrows, [])
+
+    def test_menu_motion_swaps_cutouts_and_white_shape_without_jumps(self):
+        self.assertEqual(len(self.motion), 43)
+        def panel(draws):
+            return [d for d in draws if d['kind'] == 0 and d['color'] == [.982, .987, .993, 1]]
+        def edge(draws):
+            strips = panel(draws)
+            return [(strips[0]['vertices'][4] + 1) / 2,
+                    *((strip['vertices'][8] + 1) / 2 for strip in strips)]
+        def portraits(draws):
+            return [d for d in draws if d['kind'] == 2 and d['texture'] in (72, 73, 74, 75, 78)]
+        def scenes(draws):
+            return [d for d in draws if d['kind'] == 2 and d['texture'] in MENU_SCENES]
+        before, after = self.motion['retarget-before'], self.motion['retarget-after']
+        self.assertEqual(panel(before), panel(after))
+        self.assertEqual(portraits(before), portraits(after))
+        self.assertEqual(scenes(before), scenes(after))
+        start, mid, end = (self.motion[f'motion-{n}'] for n in ('00', '04', '08'))
+        self.assertEqual(portraits(start)[0]['texture'], 72)
+        self.assertEqual(portraits(end)[0]['texture'], 73)
+        self.assertEqual(len(portraits(mid)), 2)
+        self.assertAlmostEqual(sum(d['color'][3] for d in portraits(mid)), 1, places=5)
+        self.assertNotEqual(box(portraits(start)[0]), box(portraits(mid)[0]))
+        self.assertEqual(len(panel(mid)), 2)
+        target_weight = next(d['color'][3] for d in portraits(mid) if d['texture'] == 73)
+        self.assertEqual([d['texture'] for d in scenes(mid)], [81, 83])
+        self.assertEqual(scenes(mid)[0]['color'][3], 1)
+        self.assertAlmostEqual(scenes(mid)[1]['color'][3], target_weight, places=5)
+        for earlier, middle, later in zip(edge(start), edge(mid), edge(end)):
+            self.assertAlmostEqual(middle, earlier + (later - earlier) * target_weight, places=5)
+        match, modes, mini = map(edge, (start, end, self.motion['motion-16']))
+        self.assertLess(mini[0], match[0])
+        self.assertGreater(modes[0], match[0])
+        for shape in (modes, mini):
+            for coordinate, reference in zip(shape, match):
+                self.assertAlmostEqual(coordinate - reference, shape[0] - match[0], places=5)
 
     def test_snapshot_is_read_only_and_legacy_renderer_is_not_drawn_underneath(self):
         snapshot = self.source.split('static void frontdoor_snapshot(', 1)[1].split('static void fd_rect(', 1)[0]
@@ -287,42 +359,44 @@ class FrontdoorVisualTests(unittest.TestCase):
         self.assertIn('goto overlay_geometry_ready;', overlay)
         self.assertIn('master_league_draw(&frontdoor_ui);\n    goto overlay_restore;', overlay)
 
-    def test_focused_pattern_loops_inside_its_strip_without_moving_content(self):
-        self.assertEqual(len(self.pattern), 61)
-        reference = self.pattern['pattern-00']
-        different_uvs = set()
-        for name, draws in self.pattern.items():
+    def test_idle_drift_moves_only_the_cutout_and_loops(self):
+        self.assertEqual(len(self.idle), 61)
+        reference = self.idle['idle-00']
+        different_positions = set()
+        for name, draws in self.idle.items():
             with self.subTest(frame=name):
                 self.assertEqual(len(draws), len(reference))
                 for original, current in zip(reference, draws):
-                    self.assertEqual(box(original), box(current))
-                    if current['texture'] == 76:
-                        v = current['vertices']
-                        self.assertGreaterEqual(v[3], .7519)
-                        self.assertLessEqual(v[19], .9981)
-                        self.assertGreaterEqual(v[2], .0012)
-                        self.assertLessEqual(v[18], .9988)
-                        different_uvs.add(tuple(v[2:4]))
+                    if current['texture'] == 72 and current['kind'] == 2:
+                        different_positions.add(box(current)[0])
                     else:
                         self.assertEqual(original, current)
-        self.assertGreater(len(different_uvs), 30)
-        self.assertEqual(reference, self.pattern['pattern-cycle-end'])
+        self.assertGreater(len(different_positions), 20)
+        self.assertEqual(reference, self.idle['idle-cycle-end'])
 
-    def test_generated_assets_are_exact_public_png_copies_within_decoder_budget(self):
+    def test_public_png_assets_match_their_manifest_and_decoder_budget(self):
         spec = json.loads((ROOT / 'art/frontdoor/prompts-v2.json').read_text())
         self.assertEqual(spec['mode'], 'built-in image_gen')
         v3 = json.loads((ROOT / 'art/frontdoor/prompts-v3.json').read_text())
         self.assertEqual(v3['mode'], 'built-in image_gen')
         spec['assets'].extend(v3['assets'])
+        v146 = json.loads((ROOT / 'art/frontdoor/prompts-v146.json').read_text())
+        self.assertEqual(v146['mode'], 'built-in image_gen')
+        spec['assets'].extend(v146['assets'])
         for asset in spec['assets']:
-            data = (ROOT / asset['art']).read_bytes()
             with self.subTest(asset=asset['art']):
-                self.assertEqual(data, (ROOT / asset['runtime']).read_bytes())
-                self.assertEqual(data[:8], b'\x89PNG\r\n\x1a\n')
-                w, h = struct.unpack_from('>II', data, 16)
-                self.assertEqual((w, h), (asset['width'], asset['height']))
-                self.assertLessEqual(w * h, 2048 * 2048)
-                self.assertLessEqual(max(w, h), 4096)
+                art = (ROOT / asset['art']).read_bytes()
+                runtime = (ROOT / asset['runtime']).read_bytes()
+                source_size = asset['width'], asset['height']
+                runtime_size = asset.get('runtime_width', source_size[0]), asset.get('runtime_height', source_size[1])
+                if runtime_size == source_size:
+                    self.assertEqual(art, runtime)
+                for payload, size in ((art, source_size), (runtime, runtime_size)):
+                    self.assertEqual(payload[:8], b'\x89PNG\r\n\x1a\n')
+                    w, h = struct.unpack_from('>II', payload, 16)
+                    self.assertEqual((w, h), size)
+                    self.assertLessEqual(w * h, 2048 * 2048)
+                    self.assertLessEqual(max(w, h), 4096)
 
 
 if __name__ == '__main__':

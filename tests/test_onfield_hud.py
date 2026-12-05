@@ -215,16 +215,31 @@ int main(void) {
         code = r'''
 #include <stdint.h>
 #include <assert.h>
+#include <string.h>
+#define PES_MINI_SOCCER_EXPERIMENT 1
 #define PES_CONTROLLER_SURFACE_NONE 0
 #define PES_MOBILE_CONTROL_UNKNOWN 0
 #define PES_VIRTUAL_CURSOR_NONE 0
 typedef struct { uint32_t surface; } PesControllerSnapshot;
+typedef struct {
+  float x, y, width, height, power;
+  uint32_t rgba, player_no, side;
+} PesStaminaBarSnapshot;
 static uint64_t match_hud_inplay_tick=100, now=100;
-static int state, mode=1, blocks[9];
+static uint64_t match_scoreboard_visible_tick=100, match_stamina_info_seen_tick[2]={100,100};
+static uint32_t match_scoreboard_visible=1, pause_settings_show_nameplate=1;
+static uint32_t match_stamina_active_mask=3, match_stamina_player_no[2]={6,17};
+static uint32_t match_stamina_power_milli[2]={710,840};
+static int32_t match_stamina_anchor_x_milli[2], match_stamina_anchor_y_milli[2];
+static int screen_width=1280, screen_height=720;
+static int state, mode=1, blocks[9], spectating;
 static uint64_t armGetSystemTick(void) { return now; }
 static uint64_t armTicksToNs(uint64_t x) { return x; }
 static void pes_controller_surface_cached_snapshot(PesControllerSnapshot *s) { s->surface=state; }
 static int pes_mobile_control_active_mode(void) { return mode; }
+static int pes_controller_story_spectating(void) { return spectating; }
+static uint32_t pes_controller_match_hud_session(void) { return 1; }
+static int match_hud_player_info(PesStaminaBarSnapshot *bar) { return bar->player_no < 22; }
 #define pes_controller_replay_active() blocks[0]
 #define pes_controller_goal_demo_active() blocks[1]
 #define pes_controller_cinematic_skip_active() blocks[2]
@@ -234,12 +249,28 @@ static int pes_mobile_control_active_mode(void) { return mode; }
 #define pes_controller_match_result_skin() blocks[6]
 #define pes_controller_match_result_transition() blocks[7]
 #define pes_controller_virtual_cursor_context() blocks[8]
-''' + function(hooks, 'pes_controller_match_hud_inplay') + r'''
+''' + '\n'.join(function(hooks, name) for name in (
+            'pes_controller_match_hud_inplay', 'pes_controller_nameplate_ready',
+            'pes_controller_stamina_bars')) + r'''
 int main(void) {
+  PesStaminaBarSnapshot bars[2];
   assert(pes_controller_match_hud_inplay());
+  assert(pes_controller_stamina_bars(bars, 2) == 2);
   for(int i=0;i<9;i++) { blocks[i]=1; assert(!pes_controller_match_hud_inplay()); blocks[i]=0; }
   for(state=1;state<=4;state++) assert(!pes_controller_match_hud_inplay());
   state=0; mode=0; assert(!pes_controller_match_hud_inplay());
+  assert(!pes_controller_stamina_bars(bars, 2));
+  spectating=1;
+  assert(pes_controller_stamina_bars(bars, 2) == 2);
+  assert(bars[0].side == 0 && bars[0].player_no == 6);
+  assert(bars[1].side == 1 && bars[1].player_no == 17);
+  blocks[0]=1; assert(!pes_controller_stamina_bars(bars, 2)); blocks[0]=0;
+  match_scoreboard_visible=0; assert(!pes_controller_stamina_bars(bars, 2));
+  match_scoreboard_visible=1;
+  pause_settings_show_nameplate=0; assert(!pes_controller_stamina_bars(bars, 2));
+  pause_settings_show_nameplate=1;
+  spectating=0; mode=1; match_stamina_player_no[0]=5;
+  assert(pes_controller_stamina_bars(bars, 2) == 2 && bars[0].player_no == 5);
   mode=1; now=80000101; assert(!pes_controller_match_hud_inplay());
   now=100; match_hud_inplay_tick=0; assert(!pes_controller_match_hud_inplay());
 }
@@ -305,6 +336,7 @@ int main(void) {
         header = (ROOT / "source/ue4_hooks.h").read_text()
         publish = function(hooks, "match_stamina_publish_from_model")
         snapshot = function(hooks, "pes_controller_stamina_bars")
+        live = function(hooks, "pes_controller_match_hud_inplay")
         self.assertIn("#define PES_STAMINA_BAR_CAPACITY 2u", header)
         self.assertIn("uint32_t player_no;", header)
         self.assertIn("uint32_t side;", header)
@@ -312,7 +344,8 @@ int main(void) {
         self.assertNotIn("record[0x194]", publish)
         self.assertNotIn("record[0x1a0]", publish)
         self.assertIn("match_utility_info_is_inplay_time(info)", publish)
-        self.assertIn("PES_MOBILE_CONTROL_UNKNOWN", snapshot)
+        self.assertIn("PES_MOBILE_CONTROL_UNKNOWN", live)
+        self.assertIn("pes_controller_story_spectating()", live)
         self.assertIn("PES_CONTROLLER_SURFACE_NONE", snapshot)
         self.assertIn("pause_settings_show_nameplate", snapshot)
         self.assertIn("pes_controller_nameplate_ready()", snapshot)

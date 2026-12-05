@@ -26,10 +26,9 @@ class CustomMainMenuTests(unittest.TestCase):
         hooks = (ROOT / "source/ue4_hooks.c").read_text(encoding="utf-8")
         self.assertIn('return nx_menu_visual(native_index);', hooks)
         self.assertIn('return nx_menu_native(visual_index);', hooks)
-        self.assertIn('choice==NX_MAIN_MENU_ONLINE_NATIVE', hooks)
-        self.assertIn('competition_frontend_open_online_league();', hooks)
-        # The shared mapping's five rows and unchanged native action IDs are
-        # executed by test_manager_league_dummy.c, including touch hit regions.
+        self.assertIn('choice==NX_MAIN_MENU_MINI_NATIVE', hooks)
+        self.assertIn('competition_frontend_open_mini_modes(0u);', hooks)
+        self.assertIn('nx_menu_hit_row(normalized_x,normalized_y)', hooks)
         self.assertIn("main_menu_visual_to_native(row)", hooks)
         self.assertIn("main_menu_native_to_visual(main_menu_focus_index)", hooks)
 

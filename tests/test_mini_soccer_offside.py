@@ -110,13 +110,16 @@ def test_native_offside_award_is_disabled_for_each_mini_team_and_restored(adapte
     binding = ctypes.c_void_p.in_dll(adapter, "mini_soccer_tmpdb_environment_original")
     binding.value = ctypes.cast(initialize, ctypes.c_void_p).value
     try:
-        for active in [0, 1, 1, 0]:  # normal -> mini -> rematch -> normal
+        for active, weekly_knockout in [(0, 0), (1, 0), (1, 1), (0, 0)]:
             adapter.set_active(active)
+            adapter.set_weekly_knockout(weekly_knockout)
             buf = ctypes.create_string_buffer(baseline, len(baseline))
             adapter.mini_soccer_match_env_from_tmpdb(buf, 0x1234)
             expected = bytearray(initialized)
             if active:
                 expected[0x6e:0x70] = b"\0\0"
+            if weekly_knockout:
+                expected[0x66:0x68] = b"\0\1"
             assert buf.raw == expected
             vm.mem_write(env, buf.raw)
             state["candidates"].clear()
@@ -127,4 +130,5 @@ def test_native_offside_award_is_disabled_for_each_mini_team_and_restored(adapte
         assert original_calls == [0x1234] * 4
     finally:
         binding.value = None
+        adapter.set_weekly_knockout(0)
         adapter.set_active(0)

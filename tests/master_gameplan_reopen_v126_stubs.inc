@@ -42,6 +42,7 @@ static int pes_controller_2p_prematch_hub_active(void){return main_menu_2p_prema
 static int pes_controller_custom_prematch_gameplan_active(void){return exhibition_gameplan_custom_active;}
 static void manager_dummy_plan_error(void){assert(0);}
 static int pes_controller_exhibition_single_controller_mode(void){return 1;}
+static int pes_controller_story_gameplan_locked(void){return 0;}
 static void scene_runtime_note(const char *a,const char *b){assert(a && b);}
 static void exhibition_gameplan_reset(void);
 static int prematch_gameplan_save_preset(uint32_t side,uint32_t slot);

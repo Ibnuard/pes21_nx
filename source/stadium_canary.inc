@@ -88,8 +88,22 @@ static void *stadium_actor_component(void *actor) {
   return component;
 }
 #include "mini_soccer_arena.inc"
+#include "stadium_pes_stock.inc"
 static void stadium_loaded_canary(void *loader) {
   const uint64_t started=scene_runtime_ms();
+  const uint32_t previous = pes_controller_stadium_canary_active();
+  uint32_t requested = stadium_catalog_id(pes_controller_2p_prematch_hub_stadium_index());
+#if PES_MINI_SOCCER_EXPERIMENT
+  const int mini = mini_soccer_active();
+#endif
+  if (requested == NX_STADIUM_PES) {
+    if (!stadium_pes_apply(1)) {
+      stadium_canary_note("PES STADIUM stock materials unavailable. Using KONAMI STADIUM.");
+      requested = 0u;
+    }
+  }
+  if (previous == NX_STADIUM_PES && requested != NX_STADIUM_PES)
+    stadium_pes_apply(0);
   scene_runtime_note("stadium","LoadedCall begin");
   stadium_loaded_original(loader);
 #if PES_MINI_SOCCER_EXPERIMENT
@@ -98,7 +112,8 @@ static void stadium_loaded_canary(void *loader) {
 #endif
   const uint64_t native_done=scene_runtime_ms();
   scene_runtime_note("stadium","native LoadedCall returned");
-  __atomic_store_n(&stadium_canary_active, 0, __ATOMIC_RELEASE);
+  __atomic_store_n(&stadium_canary_active,
+      requested == NX_STADIUM_PES ? NX_STADIUM_PES : 0u, __ATOMIC_RELEASE);
   if (!stadium_world || !*stadium_world) return;
   Ue4Array actors = {0};
   stadium_get_actors(*stadium_world, stadium_actor_class(), &actors);
@@ -110,10 +125,8 @@ static void stadium_loaded_canary(void *loader) {
 #endif
     return;
   }
-  uint32_t requested = stadium_catalog_id(pes_controller_2p_prematch_hub_stadium_index());
   const NxStadiumEntry *entry = &nx_stadium_catalog[requested];
 #if PES_MINI_SOCCER_EXPERIMENT
-  const int mini = mini_soccer_active();
   if (mini) entry = &mini_arena_entry;
 #endif
   void *carrier = NULL, *carrier_actor = NULL;
@@ -147,7 +160,7 @@ static void stadium_loaded_canary(void *loader) {
       "requested=%u static_actors=%d native_shells=%u imported_shells=%u carrier=%u",
       requested, actors.num, native_shells, imported_shells, carrier != NULL);
   scene_runtime_note("stadium inventory", inventory);
-  if (!carrier || (!requested && !previous_canary
+  if (!carrier || (stadium_uses_native_shell(requested) && !previous_canary
 #if PES_MINI_SOCCER_EXPERIMENT
                    && !mini
 #endif
@@ -155,9 +168,10 @@ static void stadium_loaded_canary(void *loader) {
 #if PES_MINI_SOCCER_EXPERIMENT
     if (mini) fatal_error("MINI ARENA SETUP FAILED\n\nNative stadium carrier is unavailable.");
 #endif
-    stadium_canary_note(requested
-        ? "Imported stadium not applied: native shell carrier unavailable. Test with High quality."
-        : "Konami stadium selected.");
+    stadium_canary_note(requested == NX_STADIUM_PES
+        ? "PES STADIUM selected: original pitch and native shell."
+        : requested ? "Imported stadium not applied: native shell carrier unavailable. Test with High quality."
+                    : "Konami stadium selected.");
     stadium_engine_free(actors.data); return;
   }
 #if PES_MINI_SOCCER_EXPERIMENT
@@ -238,7 +252,7 @@ static void stadium_loaded_canary(void *loader) {
     }
 #endif
     if (stadium_shell_member(name))
-      stadium_hide_actor(actor, requested != 0
+      stadium_hide_actor(actor, !stadium_uses_native_shell(requested)
 #if PES_MINI_SOCCER_EXPERIMENT
                          || mini
 #endif
@@ -265,8 +279,10 @@ static void stadium_loaded_canary(void *loader) {
 #ifndef PESNX_STADIUM_CANARY_HOST_TEST
 static void install_stadium_canary(so_module *module) {
   stadium_available_count = 1;
+  stadium_pes_supported = stadium_pes_install(module);
   for (uint32_t id=1; id<NX_STADIUM_COUNT; ++id) {
     if (!stadium_catalog_selectable(id)) continue;
+    if (id == NX_STADIUM_PES && !stadium_pes_supported) continue;
     FILE *package = fopen(nx_stadium_catalog[id].package, "rb");
     if (!package) continue;
     fclose(package);

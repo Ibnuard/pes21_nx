@@ -32,6 +32,9 @@ def test_mini_settings_mapping_camera_lock_and_ordinary_restore(profiling):
 #define PESNX_STADIUM_V2_ENABLED 0
 static int mini;
 static int mini_soccer_active(void) { return mini; }
+static int mini_soccer_footballer_active(void) { return 0; }
+static int story_settings_locked;
+static int pes_controller_story_pause_settings_locked(void) { return story_settings_locked; }
 static uint32_t pause_settings_page, pause_settings_focus;
 static uint32_t pause_camera_dynamic_wide_custom, pause_camera_stadium_v2;
 static uint32_t pause_camera_saved_dynamic_wide_custom, pause_camera_saved_stadium_v2;
@@ -129,6 +132,12 @@ int main(void) {
     assert(log_calls==0);
 #endif
   }
+  story_settings_locked=1;
+  pause_settings_focus=0;
+  const unsigned locked_radar=pause_settings_radar;
+  input(PES_PAUSE_INPUT_DECIDE);
+  assert(pause_settings_radar==locked_radar);
+  story_settings_locked=0;
   for(unsigned i=6;i<9;++i) {
     assert(!strcmp(pes_controller_pause_settings_label(i),""));
     assert(!strcmp(pes_controller_pause_settings_value(i),""));

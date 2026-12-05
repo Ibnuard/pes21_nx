@@ -352,6 +352,12 @@ static void mini_soccer_match_env_from_tmpdb(void *environment, const void *matc
   if (environment && mini_soccer_active()) {
     uint8_t *env = (uint8_t *)environment;
     env[0x6e] = env[0x6f] = 0u;
+    if (mini_story_knockout_active()) {
+      // MatchEnv receives IsEx and IsPk at these offsets in the guarded copy.
+      // Apply the cup rules here too, after the native setup and weather layer.
+      env[0x66] = 0u;
+      env[0x67] = 1u;
+    }
   }
 }
 

@@ -85,6 +85,7 @@ class GameplanEditorTests(unittest.TestCase):
             "static void live_gameplan_poll_portraits(void) {}\n"
             "static void scene_runtime_note(const char *area,const char *note) {(void)area;(void)note;}\n"
             "static int pes_controller_gameplan_bench_locked(uint32_t side, uint32_t index) {return 0;}\n"
+            "static int pes_controller_story_gameplan_locked(void) {return 0;}\n"
             "#define debugPrintf(...) ((void)0)",
             *[function(hooks, name) for name in (
                 "main_menu_2p_team_selector_grade_half_steps",

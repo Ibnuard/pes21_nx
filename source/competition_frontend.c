@@ -50,12 +50,13 @@ static MiniSoccerCompetition mini_competition;
 static MiniSoccerCompetition mini_competition_draft;
 static MiniStory mini_story, mini_story_draft;
 static MiniStoryPlayer mini_story_player;
+static MiniStorySlotView mini_story_slots[MINI_STORY_SLOT_COUNT];
+static unsigned mini_story_slot, mini_story_loading_slot, mini_story_replace_confirm;
 static MiniStoryFixture mini_story_fixture_pending;
 static MiniStoryResult mini_story_receipt;
 static MiniStoryPage mini_story_page;
 static uint32_t mini_story_club;
 static uint8_t mini_story_ready, mini_story_preview, mini_story_info;
-static uint8_t mini_story_model_preview;
 static uint8_t mini_story_bench_test;
 static uint8_t mini_story_active, mini_story_pending, mini_story_receipt_pending;
 static uint8_t mini_story_receipt_training;
@@ -447,14 +448,16 @@ static void competition_set_state(CompetitionFrontendState state,
 static uint32_t competition_item_count_for_state(void) {
   switch (frontend_state) {
     case COMPETITION_FRONTEND_MATCH_MODE:
-      return PES_MINI_SOCCER_EXPERIMENT ? 3u : 2u;
+      return 2u;
     case COMPETITION_FRONTEND_MINI_MODES:
       return PES_MINI_SOCCER_EXPERIMENT ? 3u : 0u;
     case COMPETITION_FRONTEND_MINI_COMPETITION:
       return 1u;
     case COMPETITION_FRONTEND_MINI_STORY:
       return mini_story_page == MINI_STORY_CREATE ? 7u :
-          mini_story_page == MINI_STORY_HUB ? 3u : 1u;
+          mini_story_page == MINI_STORY_QUESTS ? MINI_STORY_MAX_LEVEL :
+          mini_story_page == MINI_STORY_HUB || mini_story_page == MINI_STORY_SLOTS ? 3u :
+          mini_story_page == MINI_STORY_LANDING ? 2u : 1u;
     case COMPETITION_FRONTEND_MODES:
       return 3;
     case COMPETITION_FRONTEND_CUP_LANDING:
@@ -714,7 +717,7 @@ static void competition_back(void) {
       return;
     case COMPETITION_FRONTEND_MINI_MODES:
       mini_picker_kind = cup_team_picker_active = 0u;
-      competition_set_state(COMPETITION_FRONTEND_MATCH_MODE, 2u);
+      competition_frontend_close();
       return;
     case COMPETITION_FRONTEND_MINI_COMPETITION:
       competition_set_state(COMPETITION_FRONTEND_MINI_MODES, 1u);
@@ -1298,10 +1301,6 @@ static void competition_focus_cup_slot(uint32_t slot) {
 static void competition_confirm(void) {
   switch (frontend_state) {
     case COMPETITION_FRONTEND_MATCH_MODE:
-      if (PES_MINI_SOCCER_EXPERIMENT && frontend_focus == 2u) {
-        competition_set_state(COMPETITION_FRONTEND_MINI_MODES, 0u);
-        return;
-      }
       frontend_pending_action = frontend_focus == 0
                                     ? COMPETITION_ACTION_EXHIBITION
                                     : COMPETITION_ACTION_TWO_PLAYER;
@@ -1643,20 +1642,41 @@ static void competition_story_page(MiniStoryPage page, unsigned focus) {
   competition_set_state(COMPETITION_FRONTEND_MINI_STORY, focus);
   mini_story_page = page;
   mini_story_info = 0u;
+  mini_story_replace_confirm = 0u;
+}
+
+static void competition_story_scan_slots(void) {
+  memset(mini_story_slots, 0, sizeof(mini_story_slots));
+  for (unsigned i = 0u; i < MINI_STORY_SLOT_COUNT; ++i) {
+    MiniStorySlotView *slot = &mini_story_slots[i];
+    slot->available = mini_story_load_slot(i, &mini_story_draft);
+    slot->occupied = slot->available || mini_story_slot_exists(i);
+    if (slot->available) {
+      snprintf(slot->name, sizeof(slot->name), "%s", mini_story_draft.player.name);
+      slot->club = mini_story_draft.season.selected_team;
+      slot->day = mini_story_draft.career.week ? mini_story_draft.career.week : 1u;
+      slot->xp = mini_story_draft.xp;
+    }
+  }
+}
+
+static void competition_story_create(void) {
+  mini_story_player_defaults(&mini_story_player);
+  mini_story_club = 0u;
+  competition_story_page(MINI_STORY_CREATE, 0u);
 }
 
 static void competition_story_open(int preview) {
   mini_story_preview = preview != 0;
-  if (!preview && (mini_story.season.valid || mini_story_load(&mini_story))) {
-    competition_story_page(mini_soccer_competition_complete(&mini_story.season)
-        ? MINI_STORY_RECAP : MINI_STORY_HUB, 0u);
+  if (preview) {
+    competition_story_create();
     return;
   }
-  mini_story_player_defaults(&mini_story_player);
-  mini_story_club = 0u;
-  competition_story_page(MINI_STORY_CREATE, 0u);
-  if (!preview && mini_story_save_exists())
-    competition_set_status("STORY SAVE UNAVAILABLE - CREATE A PLAYER TO START AGAIN");
+  competition_story_scan_slots();
+  unsigned focus = 0u;
+  for (unsigned i = 0u; i < MINI_STORY_SLOT_COUNT; ++i)
+    if (mini_story_slots[i].available) focus = 1u;
+  competition_story_page(MINI_STORY_LANDING, focus);
 }
 
 void competition_frontend_story_set_ready(int ready) {
@@ -1690,20 +1710,42 @@ static void competition_story_choose_shirt(int direction) {
   while (mini_story_shirts[mini_story_player.shirt]);
 }
 
+static int competition_story_draw_week(MiniStory *story) {
+  MiniStoryClubSeed pool[EXHIBITION_TEAM_CATALOG_COUNT];
+  unsigned count = 0u;
+  for (unsigned i = 0; i < EXHIBITION_TEAM_CATALOG_COUNT; ++i) {
+    const uint32_t team = exhibition_team_catalog[i].team_id;
+    if (!manager_club_team_allowed(team)) continue;
+    const unsigned rating = pes_mini_story_team_rating(team);
+    pool[count++] = (MiniStoryClubSeed){.team = team, .rating = rating ? rating : 70u};
+  }
+  return mini_story_week_begin(story, pool, count);
+}
+
 static void competition_story_begin(void) {
   uint32_t pool[EXHIBITION_TEAM_CATALOG_COUNT];
   const uint32_t count = competition_mini_club_pool(pool);
   if (!mini_story_begin(&mini_story_draft, &mini_story_player, mini_story_club, pool, count,
-      competition_new_seed(mini_story_club))) {
+      competition_new_seed(mini_story_club)) || !competition_story_draw_week(&mini_story_draft)) {
     competition_set_status("STORY COULD NOT START");
     return;
   }
-  if (!mini_story_preview && !mini_story_save(&mini_story_draft)) {
+  if (!mini_story_preview && !mini_story_save_slot(mini_story_slot, &mini_story_draft)) {
     competition_set_status("STORY SAVE FAILED - TRY AGAIN");
     return;
   }
   if (!mini_story_preview) mini_story = mini_story_draft;
   competition_story_page(MINI_STORY_HUB, 0u);
+}
+
+static unsigned mini_story_faces = MINI_STORY_FACE_COUNT;
+static unsigned mini_story_hairstyles = MINI_STORY_HAIR_COUNT;
+
+void competition_frontend_story_appearance_catalog(unsigned faces, unsigned hairstyles) {
+  if (faces >= MINI_STORY_FACE_COUNT && faces <= MINI_STORY_APPEARANCE_LIMIT)
+    mini_story_faces = faces;
+  if (hairstyles >= MINI_STORY_HAIR_COUNT && hairstyles <= MINI_STORY_APPEARANCE_LIMIT)
+    mini_story_hairstyles = hairstyles;
 }
 
 static const MiniStory *competition_story_current(void) {
@@ -1717,7 +1759,8 @@ static void competition_story_play(MiniStoryMatchKind kind) {
   }
   const MiniStory *story = competition_story_current();
   if (!mini_story_fixture(story, kind, &mini_story_fixture_pending)) {
-    competition_set_status("TRAINING COMPLETE FOR THIS MATCHDAY");
+    competition_set_status(kind == MINI_STORY_TRAINING ? "TRAINING UNAVAILABLE FOR THIS ROUND" :
+        "NO TOURNAMENT MATCH AVAILABLE");
     return;
   }
   if (mini_story_preview) {
@@ -1732,8 +1775,59 @@ static void competition_story_play(MiniStoryMatchKind kind) {
   frontend_pending_action = COMPETITION_ACTION_MINI_STORY_MATCH;
 }
 
+static void competition_story_slot_pad(uint32_t pressed) {
+  if (mini_story_replace_confirm) {
+    if (pressed & COMPETITION_BUTTON_B) mini_story_replace_confirm = 0u;
+    else if (pressed & COMPETITION_BUTTON_A) competition_story_create();
+    return;
+  }
+  if (pressed & COMPETITION_BUTTON_B) {
+    if (mini_story_page == MINI_STORY_SLOTS)
+      competition_story_page(MINI_STORY_LANDING, mini_story_loading_slot);
+    else competition_back();
+    return;
+  }
+  const unsigned count = mini_story_page == MINI_STORY_SLOTS ? MINI_STORY_SLOT_COUNT : 2u;
+  if (pressed & (COMPETITION_BUTTON_UP | COMPETITION_BUTTON_LEFT))
+    frontend_focus = competition_story_adjust(frontend_focus, 0u, count - 1u, -1);
+  else if (pressed & (COMPETITION_BUTTON_DOWN | COMPETITION_BUTTON_RIGHT))
+    frontend_focus = competition_story_adjust(frontend_focus, 0u, count - 1u, 1);
+  else if (pressed & COMPETITION_BUTTON_A) {
+    if (mini_story_page == MINI_STORY_LANDING) {
+      mini_story_loading_slot = frontend_focus;
+      unsigned target = 0u;
+      while (target < MINI_STORY_SLOT_COUNT &&
+          !(mini_story_loading_slot ? mini_story_slots[target].available : !mini_story_slots[target].occupied))
+        ++target;
+      competition_story_page(MINI_STORY_SLOTS, target < MINI_STORY_SLOT_COUNT ? target : 0u);
+    } else if (mini_story_loading_slot) {
+      if (!mini_story_load_slot(frontend_focus, &mini_story_draft)) {
+        competition_set_status(mini_story_slots[frontend_focus].occupied ?
+            "STORY SAVE UNAVAILABLE" : "THIS SLOT IS EMPTY");
+        return;
+      }
+      mini_story_slot = frontend_focus;
+      if (!mini_story_draft.career.week && (!competition_story_draw_week(&mini_story_draft) ||
+          !mini_story_save_slot(mini_story_slot, &mini_story_draft))) {
+        competition_set_status("CAREER COULD NOT BE UPDATED");
+        return;
+      }
+      mini_story = mini_story_draft;
+      competition_story_page(MINI_STORY_HUB, 0u);
+    } else {
+      mini_story_slot = frontend_focus;
+      if (mini_story_slots[mini_story_slot].occupied) mini_story_replace_confirm = 1u;
+      else competition_story_create();
+    }
+  }
+}
+
 static void competition_story_pad(uint32_t pressed) {
   if (mini_story_pending) return;
+  if (mini_story_page == MINI_STORY_LANDING || mini_story_page == MINI_STORY_SLOTS) {
+    competition_story_slot_pad(pressed);
+    return;
+  }
   if ((pressed & COMPETITION_BUTTON_ZL) && mini_story_page != MINI_STORY_CREATE) {
     mini_story_info = !mini_story_info;
     return;
@@ -1747,7 +1841,7 @@ static void competition_story_pad(uint32_t pressed) {
     if (pressed & (COMPETITION_BUTTON_A | COMPETITION_BUTTON_B)) {
       mini_story_draft = mini_story;
       mini_story_draft.promotion_seen = 1u;
-      if (mini_story_save(&mini_story_draft)) mini_story = mini_story_draft;
+      if (mini_story_save_slot(mini_story_slot, &mini_story_draft)) mini_story = mini_story_draft;
       else competition_set_status("STORY SAVE FAILED - TRY AGAIN");
     }
     return;
@@ -1756,15 +1850,14 @@ static void competition_story_pad(uint32_t pressed) {
     if (mini_story_page == MINI_STORY_SHIRT) {
       competition_story_page(MINI_STORY_CREATE, 6u);
       competition_mini_open_picker(3u);
-    } else if (mini_story_page == MINI_STORY_QUESTS || mini_story_page == MINI_STORY_RECEIPT) {
-      competition_story_page(mini_soccer_competition_complete(&competition_story_current()->season)
-          ? MINI_STORY_RECAP : MINI_STORY_HUB, 0u);
-    } else competition_back();
-    return;
-  }
-  if ((pressed & COMPETITION_BUTTON_R) && mini_story_model_preview &&
-      (mini_story_page == MINI_STORY_SHIRT || mini_story_page == MINI_STORY_HUB)) {
-    frontend_pending_action = COMPETITION_ACTION_MINI_STORY_MODEL;
+    } else if (mini_story_page == MINI_STORY_QUESTS || mini_story_page == MINI_STORY_RECEIPT ||
+               mini_story_page == MINI_STORY_TOURNAMENT || mini_story_page == MINI_STORY_UPGRADE) {
+      competition_story_page(MINI_STORY_HUB, mini_story_page == MINI_STORY_UPGRADE ? 2u :
+          mini_story_page == MINI_STORY_QUESTS ? 3u : 0u);
+    } else if (!mini_story_preview && mini_story_page == MINI_STORY_CREATE) {
+      competition_story_page(MINI_STORY_SLOTS, mini_story_slot);
+    } else if (!mini_story_preview) competition_story_open(0);
+    else competition_back();
     return;
   }
   const int up = (pressed & COMPETITION_BUTTON_UP) != 0u;
@@ -1779,10 +1872,10 @@ static void competition_story_pad(uint32_t pressed) {
     if (left != right) {
       const int direction = left ? -1 : 1;
       switch (frontend_focus) {
-        case 1: mini_story_player.face = competition_story_adjust(mini_story_player.face,
-            0u, MINI_STORY_FACE_COUNT - 1u, direction); break;
-        case 2: mini_story_player.hair = competition_story_adjust(mini_story_player.hair,
-            0u, MINI_STORY_HAIR_COUNT - 1u, direction); break;
+        case MINI_STORY_CREATE_FACE: mini_story_player.face = competition_story_adjust(mini_story_player.face,
+            0u, mini_story_faces - 1u, direction); break;
+        case MINI_STORY_CREATE_HAIR: mini_story_player.hair = competition_story_adjust(mini_story_player.hair,
+            0u, mini_story_hairstyles - 1u, direction); break;
         case 3: mini_story_player.role = competition_story_adjust(mini_story_player.role,
             0u, MINI_STORY_ROLE_COUNT - 1u, direction); break;
         case 4: mini_story_player.height = competition_story_adjust(mini_story_player.height, 150u, 205u, direction); break;
@@ -1805,24 +1898,75 @@ static void competition_story_pad(uint32_t pressed) {
     return;
   }
   if (mini_story_page == MINI_STORY_HUB) {
+    if (!mini_story_preview && (pressed & COMPETITION_BUTTON_Y)) {
+      competition_set_status(mini_story_save_slot(mini_story_slot, &mini_story)
+          ? "STORY SAVED" : "STORY SAVE FAILED");
+      return;
+    }
     if (left != right || up != down) {
-      frontend_focus = competition_story_adjust(frontend_focus, 0u, 2u, left || up ? -1 : 1);
+      frontend_focus = competition_story_adjust(frontend_focus, 0u, 3u, left || up ? -1 : 1);
       return;
     }
     if (pressed & COMPETITION_BUTTON_A) {
-      if (frontend_focus == 2u) competition_story_page(MINI_STORY_QUESTS, 0u);
-      else competition_story_play(frontend_focus == 1u ? MINI_STORY_TRAINING : MINI_STORY_LEAGUE);
+      if (frontend_focus == 3u)
+        competition_story_page(MINI_STORY_QUESTS, mini_story_level(competition_story_current()->xp) - 1u);
+      else if (frontend_focus == 2u) competition_story_page(MINI_STORY_UPGRADE, 0u);
+      else if (frontend_focus == 1u) competition_story_play(MINI_STORY_TRAINING);
+      else competition_story_page(MINI_STORY_TOURNAMENT, 0u);
     }
+  } else if (mini_story_page == MINI_STORY_TOURNAMENT && (pressed & COMPETITION_BUTTON_A)) {
+    if (!competition_story_current()->career.cup.champion) {
+      competition_story_play(MINI_STORY_LEAGUE);
+    } else {
+      if (!mini_story_preview) mini_story_draft = mini_story;
+      if (!competition_story_draw_week(&mini_story_draft) ||
+          (!mini_story_preview && !mini_story_save_slot(mini_story_slot, &mini_story_draft))) {
+        competition_set_status("NEXT WEEK COULD NOT START");
+        return;
+      }
+      if (!mini_story_preview) mini_story = mini_story_draft;
+      competition_story_page(MINI_STORY_TOURNAMENT, 0u);
+    }
+  } else if (mini_story_page == MINI_STORY_UPGRADE) {
+    if (up != down) {
+      frontend_focus = competition_story_adjust(frontend_focus, 0u,
+          MINI_STORY_RATING_COUNT - 1u, up ? -1 : 1);
+    } else if (pressed & COMPETITION_BUTTON_A) {
+      const MiniStory *story = competition_story_current();
+      const unsigned cost = mini_story_upgrade_cost(story, frontend_focus);
+      if (!cost) { competition_set_status("ATTRIBUTE MAXED"); return; }
+      if (!mini_story_preview) mini_story_draft = mini_story;
+      if (!mini_story_upgrade(&mini_story_draft, frontend_focus)) {
+        competition_set_status("NOT ENOUGH NXCASH");
+      } else if (!mini_story_preview && !mini_story_save_slot(mini_story_slot, &mini_story_draft)) {
+        competition_set_status("UPGRADE COULD NOT BE SAVED");
+      } else {
+        if (!mini_story_preview) mini_story = mini_story_draft;
+        competition_set_status("ATTRIBUTE UPGRADED");
+      }
+    }
+  } else if (mini_story_page == MINI_STORY_QUESTS) {
+    const int prev = left || up || (pressed & COMPETITION_BUTTON_L);
+    const int next = right || down || (pressed & COMPETITION_BUTTON_R);
+    if (prev != next)
+      frontend_focus = competition_story_adjust(frontend_focus, 0u, MINI_STORY_MAX_LEVEL - 1u, prev ? -1 : 1);
+  } else if ((pressed & COMPETITION_BUTTON_A) && mini_story_page == MINI_STORY_RECAP) {
+    competition_story_page(MINI_STORY_QUESTS, mini_story_level(competition_story_current()->xp) - 1u);
   } else if ((pressed & COMPETITION_BUTTON_A) && mini_story_page == MINI_STORY_RECEIPT) {
-    competition_story_page(mini_soccer_competition_complete(&competition_story_current()->season)
-        ? MINI_STORY_RECAP : MINI_STORY_HUB, 0u);
+    competition_story_page(mini_story_receipt_training ? MINI_STORY_HUB : MINI_STORY_TOURNAMENT, 0u);
   }
 }
 
 void competition_frontend_story_view(MiniStoryView *view) {
   *view = (MiniStoryView){.page = mini_story_page, .player = mini_story_player,
       .focus = frontend_focus, .info = mini_story_info, .ready = !mini_story_preview && mini_story_ready,
-      .club = mini_story_club, .model_preview = mini_story_model_preview};
+      .club = mini_story_club, .face_count = mini_story_faces, .hair_count = mini_story_hairstyles};
+  if (mini_story_page == MINI_STORY_LANDING || mini_story_page == MINI_STORY_SLOTS) {
+    view->loading_slot = mini_story_loading_slot;
+    view->replace_confirm = mini_story_replace_confirm;
+    memcpy(view->slots, mini_story_slots, sizeof(view->slots));
+    return;
+  }
   if (mini_story_page <= MINI_STORY_SHIRT) return;
   const MiniStory *story = competition_story_current();
   MiniStoryFixture next;
@@ -1830,11 +1974,34 @@ void competition_frontend_story_view(MiniStoryView *view) {
   view->club = story->season.selected_team;
   view->overall = mini_story_overall(story);
   view->xp = story->xp;
+  if (mini_story_page == MINI_STORY_QUESTS)
+    mini_story_level_quests(story, view->focus + 1u, view->level_quests);
   view->promoted = !mini_story_preview && story->xp >= MINI_STORY_STARTER_XP && !story->promotion_seen;
-  view->day = story->season.league.active_matchday + 1u;
+  view->day = story->career.week;
+  view->cash = story->career.cash;
+  view->prize = story->career.prize;
+  view->champion = story->career.cup.champion;
+  view->round = story->career.cup.active_round;
+  view->seed_ovr = story->career.seed_ovr;
+  view->titles = story->career.titles;
+  view->wins = story->career.wins;
   if (mini_story_fixture(story, MINI_STORY_LEAGUE, &next)) {
     view->opponent = next.away;
-    view->training_done = story->training_results[next.day].finished;
+    view->difficulty = next.locked_difficulty;
+    view->training_done = (story->career.training_mask >> next.day) & 1u;
+  }
+  if (mini_story_page == MINI_STORY_TOURNAMENT) {
+    unsigned index = 0u;
+    for (unsigned round = 0; round < 3u; ++round)
+      for (unsigned i = 0; i < (4u >> round); ++i) {
+        CupFixture *fixture = &view->bracket[index++];
+        *fixture = story->career.cup.fixtures[round][i];
+        cup_tournament_schedule_teams(&story->career.cup, round, i, &fixture->home, &fixture->away);
+      }
+  } else if (mini_story_page == MINI_STORY_UPGRADE) {
+    mini_story_ratings(story, view->ratings);
+    for (unsigned i = 0; i < MINI_STORY_RATING_COUNT; ++i)
+      view->costs[i] = mini_story_upgrade_cost(story, i);
   }
   view->quest_action = mini_story_match_quest(story, &view->quest_goal);
   view->season_action = mini_story_season_quest(story, &view->season_goal);
@@ -1852,17 +2019,9 @@ void competition_frontend_story_view(MiniStoryView *view) {
   if (mini_story_page == MINI_STORY_RECEIPT) {
     view->result = mini_story_receipt;
     view->training_result = mini_story_receipt_training;
+    view->quest_reward_xp = mini_story_result_quest_xp(&view->result, view->training_result);
     view->quest_count = mini_story_receipt.actions[view->quest_action];
   }
-}
-
-void competition_frontend_story_set_model_preview(int ready) {
-  mini_story_model_preview = ready != 0;
-}
-
-void competition_frontend_story_notice(const char *message) {
-  if (frontend_state == COMPETITION_FRONTEND_MINI_STORY)
-    competition_set_status(message);
 }
 
 int competition_frontend_story_fixture(MiniStoryFixture *fixture, MiniStoryPlayer *player,
@@ -1886,22 +2045,22 @@ void competition_frontend_story_handoff_result(int opened) {
 int competition_frontend_story_active(void) { return mini_story_active != 0u; }
 
 int competition_frontend_story_result(uint32_t home, uint32_t away,
-    unsigned home_goals, unsigned away_goals, unsigned entry,
+    unsigned home_goals, unsigned away_goals, uint32_t shootout_winner, unsigned entry,
     const uint16_t actions[MINI_STORY_ACTION_COUNT]) {
   if (!mini_story_active || mini_story_receipt_pending ||
       home != mini_story_fixture_pending.home || away != mini_story_fixture_pending.away) return 0;
   mini_story_draft = mini_story;
-  if (!mini_story_finish(&mini_story_draft, &mini_story_fixture_pending, home_goals, away_goals, entry, actions))
+  if (!mini_story_week_finish(&mini_story_draft, &mini_story_fixture_pending, home_goals, away_goals,
+      shootout_winner, entry, actions))
     return 0;
-  if (!mini_story_save(&mini_story_draft)) {
+  if (!mini_story_save_slot(mini_story_slot, &mini_story_draft)) {
     mini_story_save_failed = 1u;
     return 0;
   }
   mini_story_save_failed = 0u;
   mini_story = mini_story_draft;
-  const unsigned day = mini_story_fixture_pending.day;
   mini_story_receipt_training = mini_story_fixture_pending.kind == MINI_STORY_TRAINING;
-  mini_story_receipt = mini_story_receipt_training ? mini_story.training_results[day] : mini_story.league_results[day];
+  mini_story_receipt = mini_story.career.receipt;
   mini_story_receipt_pending = 1u;
   return 1;
 }
@@ -1958,8 +2117,7 @@ void competition_frontend_mini_restore_after_match(void) {
     mini_story_active = 0u;
     competition_story_page(mini_story_receipt_pending ? MINI_STORY_RECEIPT : MINI_STORY_HUB, 0u);
     frontend_skip_input_tick = 1u;
-    if (mini_story_save_failed) competition_set_status("STORY SAVE FAILED - FIXTURE STILL PENDING");
-    else if (!mini_story_receipt_pending) competition_set_status("FIXTURE STILL PENDING");
+    if (mini_story_save_failed) competition_set_status("STORY SAVE FAILED");
     return;
   }
   if (!competition_frontend_mini_match_active()) return;
@@ -2150,8 +2308,8 @@ const char *competition_frontend_subtitle(void) {
 }
 
 const char *competition_frontend_item_label(uint32_t index) {
-  static const char *const match_labels[3] = {
-      "EXHIBITION", "2 PLAYER", "MINI SOCCER"};
+  static const char *const match_labels[2] = {
+      "EXHIBITION", "2 PLAYER"};
   static const char *const mini_labels[3] = {
       "EXHIBITION", "COMPETITION", "BECOME FOOTBALLER"};
   static const char *const mode_labels[3] = {"CUP", "LEAGUE", "MASTER LEAGUE"};
@@ -2165,8 +2323,7 @@ const char *competition_frontend_item_label(uint32_t index) {
       "HOME AWAY", "LEAGUE SYSTEM", "NEXT"};
   switch (frontend_state) {
     case COMPETITION_FRONTEND_MATCH_MODE:
-      return index < (PES_MINI_SOCCER_EXPERIMENT ? 3u : 2u)
-          ? match_labels[index] : "";
+      return index < 2u ? match_labels[index] : "";
     case COMPETITION_FRONTEND_MINI_MODES:
       return index < 3u ? mini_labels[index] : "";
     case COMPETITION_FRONTEND_MINI_COMPETITION:

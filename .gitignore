@@ -31,6 +31,7 @@
 *.bin
 *.nxra
 *.assets
+**/StoryPreview/*.mesh
 
 !data/silent.bin
 !data/badge_atlas.bin
@@ -53,6 +54,12 @@
 !data/main_menu_*.bin
 !data/frontdoor_flat_v2.bin
 !data/frontdoor_flat_v3.bin
+!data/frontdoor_menu_court.bin
+!data/frontdoor_menu_icons.bin
+!data/frontdoor_menu_match.bin
+!data/frontdoor_menu_modes.bin
+!data/frontdoor_menu_settings.bin
+!data/frontdoor_menu_credits.bin
 !data/frontdoor_panels_v2.bin
 !data/mini_story_portraits.bin
 !data/gameplan_icons_v1.bin

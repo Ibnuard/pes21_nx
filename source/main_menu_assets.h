@@ -12,6 +12,18 @@ extern const uint8_t main_menu_background_bin_end[];
 /* Original flat gradient/pattern artwork; see art/frontdoor/README.md. */
 extern const uint8_t frontdoor_flat_v3_bin[];
 extern const uint8_t frontdoor_flat_v3_bin_end[];
+extern const uint8_t frontdoor_menu_court_bin[];
+extern const uint8_t frontdoor_menu_court_bin_end[];
+extern const uint8_t frontdoor_menu_match_bin[];
+extern const uint8_t frontdoor_menu_match_bin_end[];
+extern const uint8_t frontdoor_menu_modes_bin[];
+extern const uint8_t frontdoor_menu_modes_bin_end[];
+extern const uint8_t frontdoor_menu_settings_bin[];
+extern const uint8_t frontdoor_menu_settings_bin_end[];
+extern const uint8_t frontdoor_menu_credits_bin[];
+extern const uint8_t frontdoor_menu_credits_bin_end[];
+extern const uint8_t frontdoor_menu_icons_bin[];
+extern const uint8_t frontdoor_menu_icons_bin_end[];
 extern const uint8_t frontdoor_panels_v2_bin[];
 extern const uint8_t frontdoor_panels_v2_bin_end[];
 extern const uint8_t mini_story_portraits_bin[];
@@ -28,6 +40,8 @@ extern const uint8_t main_menu_portrait_settings_bin[];
 extern const uint8_t main_menu_portrait_settings_bin_end[];
 extern const uint8_t main_menu_portrait_credits_bin[];
 extern const uint8_t main_menu_portrait_credits_bin_end[];
+extern const uint8_t main_menu_portrait_mini_soccer_bin[];
+extern const uint8_t main_menu_portrait_mini_soccer_bin_end[];
 
 extern const uint8_t gameplan_icons_v1_bin[];
 extern const uint8_t gameplan_icons_v1_bin_end[];

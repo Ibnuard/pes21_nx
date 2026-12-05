@@ -19,6 +19,9 @@ static unsigned char actor[4][0x180], component[4][0x600], mesh[6][128];
 static int hidden[4], forwarded, have_asset=1, class_token, reject_mesh;
 static int transaction, release_stage, transactions, stale_indices=1;
 static unsigned mobility;
+static unsigned char pes_material[2][2][128], pes_packages[2][2][128];
+static void *pes_slots[2];
+static int reject_stock_right;
 static void *world=(void*)1;
 static void *klass(void) { return &class_token; }
 static void original(void *p) { (void)p; forwarded++; }
@@ -37,6 +40,10 @@ static void *load(void *c,void *o,const uint16_t *p,const uint16_t *f,
   assert(c==&class_token && !o && !f && !flags && !map && reconcile && !context);
   if(!have_asset)return NULL;
   char path[192];int i=0;for(;p[i] && i<191;i++)path[i]=(char)p[i];path[i]=0;
+  if(strstr(path,"/MI_Pitch_")) {
+    const int stock=strstr(path,PES_STOCK_PATH)!=NULL, right=strstr(path,"MI_Pitch_R")!=NULL;
+    return stock && right && reject_stock_right ? NULL : pes_material[stock][right];
+  }
   if(strstr(path,"/EtihadStadium/"))return mesh[5];
   return p[6]=='F' ? mesh[4] : mesh[0];
 }
@@ -71,6 +78,18 @@ static void register_context(void *context) {
   assert(transaction && *(void**)context==component[0]);
   assert(reject_mesh ? release_stage==0 : release_stage==3 && !stale_indices);
   transaction=0;transactions++;
+}
+static unsigned pes_material_count(const void *c) {return c==component[1] ? 2u : 0u;}
+static void *pes_get_material(const void *c,unsigned slot) {
+  assert(c==component[1] && slot<2u);return pes_slots[slot];
+}
+static void pes_set_material(void *c,unsigned slot,void *material) {
+  assert(c==component[1] && slot<2u);pes_slots[slot]=material;
+}
+static const void *pes_outermost(const void *material) {
+  for(unsigned stock=0;stock<2;stock++)for(unsigned side=0;side<2;side++)
+    if(material==pes_material[stock][side])return pes_packages[stock][side];
+  return NULL;
 }
 static void stadium_test(void) {
   const char *names[] = {"st029_b","st029_pitch_2","st029_audi_b","mobile_goal_L","AnfieldShell"};
@@ -129,6 +148,32 @@ static void stadium_test(void) {
   assert(pes_controller_stadium_canary_active()==1 && *(void**)(component[0]+0x5b0)==mesh[4]);
   selected=0;stadium_loaded_canary(NULL);
   assert(!pes_controller_stadium_canary_active() && !hidden[2]);
+
+  for(unsigned stock=0;stock<2;stock++)for(unsigned side=0;side<2;side++) {
+    const char *model=side ? "MI_Pitch_R" : "MI_Pitch_L";
+    strcpy((char *)pes_material[stock][side]+0x18,model);
+    snprintf((char *)pes_packages[stock][side]+0x18,96,"%sMaterials/%s",
+        stock ? PES_STOCK_PATH : PES_MOD_PATH,model);
+  }
+  pes_slots[0]=pes_material[0][0];pes_slots[1]=pes_material[0][1];
+  stadium_pes_supported=1;stadium_available[1]=NX_STADIUM_PES;
+  stadium_pes_material_class=stadium_pes_dynamic_class=klass;
+  stadium_pes_material_count=pes_material_count;stadium_pes_get_material=pes_get_material;
+  stadium_pes_set_material=pes_set_material;stadium_pes_outermost=pes_outermost;
+  assert(!strcmp(pes_controller_stadium_catalog_label(1),"PES STADIUM"));
+  selected=1;reject_stock_right=1;stadium_loaded_canary(NULL);
+  assert(pes_controller_stadium_canary_active()==0u);
+  assert(pes_slots[0]==pes_material[0][0] && pes_slots[1]==pes_material[0][1]);
+  reject_stock_right=0;
+  const int replacements=transactions;
+  stadium_loaded_canary(NULL);
+  assert(pes_controller_stadium_canary_active()==NX_STADIUM_PES);
+  assert(pes_slots[0]==pes_material[1][0] && pes_slots[1]==pes_material[1][1]);
+  assert(transactions==replacements && !hidden[2]);
+  selected=0;stadium_loaded_canary(NULL);
+  assert(pes_controller_stadium_canary_active()==0u);
+  assert(pes_slots[0]==pes_material[0][0] && pes_slots[1]==pes_material[0][1]);
+  assert(transactions==replacements && !hidden[2]);
 }
 
 static void *exhibition_get_tmpdb_match(void) { return (void*)1; }
@@ -254,7 +299,9 @@ static void loaded_scene(void *p) {
   assert(!referee_probe_all_loaded((void*)1) && creations==previous);
 }
 static void out_record(void *r,const void *g,const void *j) {(void)r;(void)g;assert(j);}
-static void lod(void *p,uint32_t level,float near,float far) {assert(p && level==2 && near==0 && far==0 && !in_draw);}
+static void lod(void *p,uint32_t level,float near_distance,float far_distance) {
+  assert(p && level==2 && near_distance==0 && far_distance==0 && !in_draw);
+}
 static void release(void *p) {assert(!referee_probe_model);(void)p;released++;}
 static void release_animation(void) {assert(!referee_probe_model);load_groups_alive=0;}
 static int create_manager(void) {load_groups_alive=1;return 1;}

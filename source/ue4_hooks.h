@@ -3,6 +3,7 @@
 
 #include "so_util.h"
 void pes_mini_story_used_shirts(uint32_t team, uint8_t used[100]);
+unsigned pes_mini_story_team_rating(uint32_t team);
 uint32_t pes_controller_pause_settings_focus(void);
 uint32_t pes_controller_pause_settings_count(void);
 const char *pes_controller_pause_settings_title(void);
@@ -352,7 +353,14 @@ uint32_t pes_controller_custom_prematch_gameplan_formation_option_active(uint32_
 #define PES_PREMATCH_GAMEPLAN_POSITION_COUNT 9u
 #define PES_PREMATCH_GAMEPLAN_AREA_FIELD 0u
 #define PES_PREMATCH_GAMEPLAN_AREA_BENCH 1u
+#define PES_GAMEPLAN_PORTRAIT_STORY UINT32_MAX
 int pes_controller_custom_prematch_gameplan_active(void);
+int pes_controller_story_gameplan_locked(void);
+int pes_controller_story_pause_settings_locked(void);
+struct MiniStoryPlayer;
+int pes_controller_story_gameplan_profile(struct MiniStoryPlayer *player);
+int pes_controller_story_spectating(void);
+void pes_controller_story_replay_skip_request(void);
 void pes_controller_custom_prematch_gameplan_input(uint32_t pad,
                                                     uint32_t action);
 // Raw menu samples are kept separate from one-shot navigation actions so a
@@ -474,10 +482,6 @@ uintptr_t pes_match_result_half_entry(void *result, const char *name,
 int pes_main_menu_controller_active(void);
 uint32_t pes_main_menu_focus_index(void);
 void pes_main_menu_pad_event(uint32_t buttons, uint32_t previous_buttons);
-typedef enum {
-  PES_STORY_MODEL_OFF, PES_STORY_MODEL_LOADING, PES_STORY_MODEL_READY,
-} PesStoryModelState;
-PesStoryModelState pes_story_model_state(void);
 /* Same normalized screen-space axes as Exhibition: negative Y points up. */
 void pes_main_menu_pad_axes(float x, float y);
 #define PES_2P_TEAM_SELECTOR_PHASE_CLOSED 0u

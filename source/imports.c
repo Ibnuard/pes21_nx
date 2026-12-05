@@ -58,6 +58,7 @@
 #include "overlay.h"
 #include "perf_trace.h"
 #include "perf_match.h"
+#include "stadium_catalog.h"
 #include "stadium_lighting_policy.h"
 #include "stadium_environment.h"
 #include "stadium_roof_profiles.h"
@@ -546,8 +547,8 @@ static void glUseProgram_c(GLuint p) {
         roof_uniforms[index].day_value = enabled;
       }
     }
+    const int profile = (int)pes_controller_stadium_canary_active();
     if (roof_uniforms[index].profile_location >= 0 || roof_uniforms[index].shell_roof_location >= 0) {
-      const int profile = (int)pes_controller_stadium_canary_active();
       const int roof_season = profile==13 && pes_controller_stadium_season()==1u;
       if (profile != roof_uniforms[index].profile_value || roof_season != roof_uniforms[index].roof_season_value) {
         if (roof_uniforms[index].profile_location >= 0)
@@ -562,7 +563,8 @@ static void glUseProgram_c(GLuint p) {
     }
     if (roof_uniforms[index].climate_location >= 0 || roof_uniforms[index].light_location >= 0) {
       const uint32_t key = stadium_environment_key(
-          pes_controller_stadium_weather(), pes_controller_stadium_season(),
+          profile == NX_STADIUM_PES ? NX_WEATHER_FINE : pes_controller_stadium_weather(),
+          pes_controller_stadium_season(),
           pes_controller_stadium_turf_length(), pes_controller_stadium_pitch_condition());
       const int light_day = pes_controller_day_stadium_lite_enabled();
       if (key != roof_uniforms[index].climate_key || light_day != roof_uniforms[index].light_day_value) {

@@ -40,6 +40,7 @@ class PitchShadowTests(unittest.TestCase):
             c=Path(temp)/'check.c';exe=Path(temp)/'check.exe'
             c.write_text('#include "stadium_lighting_policy.h"\n'
                 '#include "stadium_shell_clip.h"\n'
+                '#include "stadium_atmosphere.h"\n'
                 'typedef unsigned GLuint;typedef int GLsizei;typedef int GLint;typedef char GLchar;\n'
                 '#define debugPrintf(...) ((void)0)\n'
                 'static void glShaderSource(GLuint s,GLsizei n,const GLchar*const*t,const GLint*l) {'
@@ -64,6 +65,9 @@ class PitchShadowTests(unittest.TestCase):
                         prefix,body=result.split(b'void main()',1)
                         native_prefix,native_body=original.split(b'void main()',1)
                         self.assertTrue(prefix.startswith(native_prefix))
+                        body=body.replace(
+                            b'\n\tout_Target0.xyz=nxRainMist(out_Target0.xyz,in_TEXCOORD8.xyz-View_PreViewTranslation,View_WorldCameraOrigin);\n',
+                            b'')
                         # Mowing changes only the audited diffuse, before the
                         # original detail/light operations. Undo that edit too.
                         body=body.replace(
@@ -84,8 +88,8 @@ class PitchShadowTests(unittest.TestCase):
                         body=body.replace(b'\n\thighp float nxRoofLight=1.0;\n'
                             b'\tif(nxDayStadium>0.5) nxRoofLight=nxRoofVisibility(in_TEXCOORD8.xyz-View_PreViewTranslation);\n',b'')
                         body=re.sub(rb'\n\t(v\d+)\.xyz = nx(?:NeutralLight\(\1\.xyz|AmbientLight\(\1\.xyz,nxRoofLight|PitchSheen\(\1\.xyz,nxRoofLight|PitchGrain\(\1\.xyz,v\d+\.w)\);',b'',body)
-                        body=re.sub(rb'\n\tif\(nxDayStadium>0.5\) v\d+\.xyzw=vec4\(1.0\);',b'',body)
-                        body=re.sub(rb'\n\tif\(nxDayStadium>0.5\) v\d+\.xyz=clamp\(v\d+,vec3\(0.0\),vec3\(1.0\)\);',b'',body)
+                        body=re.sub(rb'\n\tif\(nxDayStadium>0.5 && !nxStockPES\(\)\) v\d+\.xyzw=vec4\(1.0\);',b'',body)
+                        body=re.sub(rb'\n\tif\(nxDayStadium>0.5 && !nxStockPES\(\)\) v\d+\.xyz=clamp\(v\d+,vec3\(0.0\),vec3\(1.0\)\);',b'',body)
                         for color,helper in ((b'MobileDirectionalLight_DirectionalLightColor.xyz',b'nxDirectLight'),
                                   (b'View_SkyLightColor.xyz',b'nxNeutralLight'),
                                   (b'View_IndirectLightingColorScale',b'nxAmbientLight')):

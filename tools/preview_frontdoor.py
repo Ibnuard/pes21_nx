@@ -67,7 +67,7 @@ static void menu_motion(void) {
       }
       assert(fabsf(sum-1.f)<.00001f);
       memcpy(view.menu_weights,motion.weights,sizeof(view.menu_weights));
-      view.menu_pattern_phase=motion.pattern_phase;
+      view.menu_idle_phase=motion.idle_phase;
       char name[48];snprintf(name,sizeof(name),"motion-%02u",index++);capture(name);
     }
   }
@@ -95,16 +95,16 @@ static void menu_motion(void) {
   for(uint64_t time=5510000000ULL;time<=5630000000ULL;time+=10000000ULL)
     fd_menu_motion_step(&dense,1,1,time);
   for(uint32_t i=0;i<NX_MAIN_MENU_COUNT;i++)assert(fabsf(sparse.weights[i]-dense.weights[i])<.00001f);
-  /* Idle focused background: one full loop with a fixed border and content. */
+  /* One full cutout drift with the panel, rail and logo still. */
   menu(0);memset(&motion,0,sizeof(motion));fd_menu_motion_step(&motion,1,0,0);
   for(uint32_t frame=0;frame<60u;frame++) {
     fd_menu_motion_step(&motion,1,0,frame*100000000ULL);
-    view.menu_pattern_phase=motion.pattern_phase;
-    char name[48];snprintf(name,sizeof(name),"pattern-%02u",frame);capture(name);
+    view.menu_idle_phase=motion.idle_phase;
+    char name[48];snprintf(name,sizeof(name),"idle-%02u",frame);capture(name);
   }
   fd_menu_motion_step(&motion,1,0,6000000000ULL);
-  assert(motion.pattern_phase==0.f);
-  view.menu_pattern_phase=motion.pattern_phase;capture("pattern-cycle-end");
+  assert(motion.idle_phase==0.f);
+  view.menu_idle_phase=motion.idle_phase;capture("idle-cycle-end");
 }
 static void selector(int teams) {
   base(FD_SELECTOR);
@@ -146,13 +146,24 @@ int main(void) {
   initialize_gl();
   gl.frontdoor_flat_tex=70;gl.team_rating_star_tex=71;gl.frontdoor_panels_tex=76;gl.mini_story_portraits_tex=77;
   for(uint32_t i=0;i<4;i++)gl.main_menu_portrait_tex[i]=72+i;
+  gl.main_menu_portrait_tex[4]=78;
+  gl.frontdoor_menu_scene_tex[0]=81;gl.frontdoor_menu_scene_tex[1]=82;
+  gl.frontdoor_menu_scene_tex[2]=83;gl.frontdoor_menu_scene_tex[3]=84;
+  gl.frontdoor_menu_scene_tex[4]=79;
+  for(uint32_t row=0;row<NX_MAIN_MENU_COUNT;row++) {
+    assert(nx_menu_visual(nx_menu_native(row))==row);
+    const float y=NX_MENU_TOP+row*NX_MENU_ROW_PITCH;
+    assert(nx_menu_hit_row(NX_MENU_LEFT+.1f,y+.03f)==row);
+    assert(nx_menu_hit_row(NX_MENU_LEFT+.1f,y+NX_MENU_ROW_HEIGHT+.003f)==UINT32_MAX);
+    assert(nx_menu_hit_row(.54f,y+.03f)==UINT32_MAX);
+  }
   FILE *font=fopen("font.pgm","wb");assert(font);
   fprintf(font,"P5\n%d %d\n255\n",EFOOTBALL_FONT_ATLAS_W,EFOOTBALL_FONT_ATLAS_H);
   fwrite(efootball_font_atlas_alpha,1,sizeof(efootball_font_atlas_alpha),font);fclose(font);
   base(FD_TITLE);capture("01-title");
   menu(0);capture("02-main-menu");
   menu(1);capture("03-main-menu-modes");
-  menu(2);capture("04-main-menu-online-league");
+  menu(2);capture("04-main-menu-mini-soccer");
   menu(3);capture("04-main-menu-settings");
   menu(4);capture("05-main-menu-credits");
   menu_motion();
@@ -160,13 +171,11 @@ int main(void) {
   fd_copy(view.rows[0].label,sizeof(view.rows[0].label),"EXHIBITION");
   fd_copy(view.rows[1].label,sizeof(view.rows[1].label),"2 PLAYER");
   capture("06-exhibition");view.focus=1;capture("07-two-player");
-  view.row_count=3;view.focus=2;
-  fd_copy(view.rows[2].label,sizeof(view.rows[2].label),"MINI SOCCER");
-  capture("06a-mini-soccer");
-  view.page=FD_MINI_MODES;view.focus=0;
+  view.page=FD_MINI_MODES;view.row_count=3;view.focus=0;
   fd_copy(view.rows[0].label,sizeof(view.rows[0].label),"EXHIBITION");
   fd_copy(view.rows[1].label,sizeof(view.rows[1].label),"COMPETITION");
   fd_copy(view.rows[2].label,sizeof(view.rows[2].label),"BECOME FOOTBALLER");
+  capture("06a-mini-soccer");
   view.mini_players_open=1;view.mini_player_count=1;
   capture("06b-mini-players-one");
   view.mini_player_count=2;capture("06c-mini-players-two");
@@ -197,12 +206,40 @@ int main(void) {
     .player={.name="ARI PRATAMA",.role=MINI_STORY_MIDFIELDER,.face=0,.hair=3,
       .height=177,.weight=71,.shirt=27},.focus=1};
   capture("07a-story-create");
+  view.story_portrait_texture=86;
+  view.story.focus=0;view.story.ready=1;view.story.player.name[0]=0;
+  view.story.player.hair=0;view.story.player.height=175;view.story.player.weight=70;
+  capture("07h-story-name-with-model");
+  fd_copy(view.story.player.name,sizeof(view.story.player.name),"ARI PRATAMA");
+  view.story.focus=2;capture("07i-story-hair-with-model");
+  view.story_portrait_texture=0;view.story.ready=0;
   view.story.page=MINI_STORY_HUB;view.story.focus=0;
-  view.story.club=173u;view.story.opponent=185u;
+  view.story.club=FD_TEAM_UNITED;view.story.opponent=FD_TEAM_CHELSEA;
   view.story.day=1;view.story.overall=64;view.story.season_goal=25;
   view.story.season_action=MINI_STORY_PASSES;view.story.quest_action=MINI_STORY_PASSES;
-  view.story.quest_goal=5;view.story.xp=125;capture("07b-story-hub");
-  view.story.page=MINI_STORY_QUESTS;capture("07c-story-quests");
+  view.story.quest_goal=5;view.story.xp=125;view.story.cash=1740;view.story.difficulty=2;
+  capture("07b-story-hub");
+  view.story.page=MINI_STORY_TOURNAMENT;view.story.seed_ovr=64;
+  view.story.bracket[0]=(CupFixture){.home=FD_TEAM_UNITED,.away=FD_TEAM_CHELSEA};
+  view.story.bracket[1]=(CupFixture){.home=FD_TEAM_ARSENAL,.away=FD_TEAM_VILLA,
+    .home_goals=1,.away_goals=1,.complete=1,.winner=FD_TEAM_VILLA,.reserved=CUP_DECIDED_PENALTIES};
+  view.story.bracket[2]=(CupFixture){.home=FD_TEAM_LIVERPOOL,.away=FD_TEAM_CITY,
+    .home_goals=1,.away_goals=2,.complete=1,.winner=FD_TEAM_CITY};
+  view.story.bracket[3]=(CupFixture){.home=FD_TEAM_BARCELONA,.away=FD_TEAM_MADRID,
+    .home_goals=3,.away_goals=1,.complete=1,.winner=FD_TEAM_BARCELONA};
+  view.story.bracket[4].away=FD_TEAM_VILLA;
+  view.story.bracket[5]=(CupFixture){.home=FD_TEAM_CITY,.away=FD_TEAM_BARCELONA};
+  capture("07n-story-tournament");
+  view.story.page=MINI_STORY_UPGRADE;view.story.focus=3;
+  for(unsigned rating=0;rating<MINI_STORY_RATING_COUNT;++rating) {
+    view.story.ratings[rating]=58u+rating*2u;view.story.costs[rating]=140u+rating*12u;
+  }
+  capture("07o-story-upgrade");
+  view.story.page=MINI_STORY_QUESTS;view.story.focus=2;view.story.xp=58;
+  view.story.level_quests[0]=(MiniStoryLevelQuest){.action=MINI_STORY_GOALS,.target=2,.progress=2,.reward=14};
+  view.story.level_quests[1]=(MiniStoryLevelQuest){.action=MINI_STORY_SHOTS,.target=4,.progress=2,.reward=11};
+  view.story.level_quests[2]=(MiniStoryLevelQuest){.action=MINI_STORY_TACKLES,.target=3,.reward=10};
+  capture("07c-story-quests");view.story.xp=125;view.story.focus=0;
   view.story.page=MINI_STORY_RECEIPT;view.story.result=(MiniStoryResult){.xp=55,.home_goals=2,.away_goals=1,.quest_won=1};
   assert(fd_story_experience(&view.story,0.f)==125u);
   assert(fd_story_experience(&view.story,.5f)==153u);
@@ -217,6 +254,14 @@ int main(void) {
   view.story.page=MINI_STORY_HUB;view.story.promoted=1;view.story.xp=315;
   capture("07f-story-promotion");
   view.story.promoted=0;view.story.xp=0;capture("07g-story-zero-exp");
+  base(FD_MINI_STORY);view.story.page=MINI_STORY_LANDING;
+  capture("07j-story-landing");
+  view.story.page=MINI_STORY_SLOTS;view.story.loading_slot=1;
+  view.story.slots[0]=(MiniStorySlotView){.name="ARI PRATAMA",.available=1,.occupied=1,.club=173u,.day=3u,.xp=125u};
+  view.story.slots[2]=(MiniStorySlotView){.name="MAYA PUTRI",.available=1,.occupied=1,.club=185u,.day=6u,.xp=315u};
+  capture("07k-story-slots");
+  view.story.loading_slot=0;view.story.replace_confirm=1;
+  capture("07l-story-replace");
   selector(1);view.side_count=1;view.mini_soccer=1;
   fd_copy(view.sides[0].owner,sizeof(view.sides[0].owner),"YOUR CLUB");
   capture("06l-mini-one-club");
@@ -224,6 +269,10 @@ int main(void) {
   fd_copy(view.rows[0].label,sizeof(view.rows[0].label),"CUP");
   fd_copy(view.rows[1].label,sizeof(view.rows[1].label),"LEAGUE");
   fd_copy(view.rows[2].label,sizeof(view.rows[2].label),"MASTER LEAGUE");capture("08-modes");
+  base(FD_LEAGUE_LANDING);view.row_count=2;
+  fd_copy(view.rows[0].label,sizeof(view.rows[0].label),"NEW");
+  fd_copy(view.rows[1].label,sizeof(view.rows[1].label),"CONTINUE");
+  capture("08a-league-landing");view.page=FD_CUP_LANDING;capture("08b-cup-landing");
   selector(0);capture("09-select-league");
   selector(1);capture("10-select-team-home");
   view.sides[0].ready=1;view.sides[0].ready_mix=1;view.sides[0].active=0;view.sides[1].active=1;
@@ -340,7 +389,7 @@ int main(void) {
   capture("44-results-missing-stats");
   screen_width=1920;screen_height=1080;capture("45-results-1080p");
   screen_width=1280;screen_height=720;
-  base(FD_MENU);view.portrait_previous=0;view.portrait_current=1;view.portrait_mix=.5f;capture("24-portrait-crossfade");
+  menu(1);view.menu_weights[0]=.5f;view.menu_weights[1]=.5f;capture("24-portrait-crossfade");
   selector(1);view.sides[0].ready=1;view.sides[0].ready_mix=.5f;capture("25-ready-transition");
   screen_width=1920;screen_height=1080;hub();capture("26-hub-1080p");
   selector(1);capture("27-selector-1080p");
@@ -357,21 +406,29 @@ def build_driver(source):
     base = base.replace('#include <assert.h>', '#include <assert.h>\n#undef assert\n#define assert(c) do { if(!(c)) { fprintf(stderr,"assertion: %s:%d: %s\\n",__FILE__,__LINE__,#c); _Exit(97); } } while(0)')
     catalog = json.loads((ROOT / 'data/exhibition_team_catalog.json').read_text())
     teams = catalog['teams']
-    def badge(term):
-        return next(t['badge_slot'] for t in teams if term in t['display_name'])
     names = {'CHELSEA': 'CHELSEA', 'ARSENAL': 'ARSENAL', 'VILLA': 'ASTON VILLA',
              'BOURNEMOUTH': 'BOURNEMOUTH', 'LIVERPOOL': 'LIVERPOOL', 'UNITED': 'MANCHESTER UNITED',
              'WOLVES': 'WOLVERHAMPTON', 'CITY': 'MANCHESTER CITY',
              'BARCELONA': 'FC BARCELONA', 'MADRID': 'REAL MADRID CF'}
-    defines = '\n'.join(f'#define FD_BADGE_{key} {badge(term)}u' for key, term in names.items())
+    clubs = {key: next(t for t in teams if term in t['display_name']) for key, term in names.items()}
+    defines = '\n'.join(f"#define FD_BADGE_{key} {club['badge_slot']}u\n#define FD_TEAM_{key} {club['team_id']}u"
+                        for key, club in clubs.items())
     english = next(c for c in catalog['categories'] if c['label'] == 'ENGLISH LEAGUE')
     defines += f"\n#define FD_BADGE_ENGLISH {english['badge_slot']}u\n"
+    name_cases = '\n'.join(f'    case FD_TEAM_{key}: return "{name}";' for key, name in names.items())
+    badge_cases = '\n'.join(f'    case FD_TEAM_{key}: return FD_BADGE_{key};' for key in clubs)
     defines += '''
 static const char *story_preview_team_name(uint32_t team) {
-  return team==173u ? "MANCHESTER UNITED" : "CHELSEA";
+  switch (team) {
+''' + name_cases + '''
+    default: return "";
+  }
 }
 static uint32_t story_preview_team_badge(uint32_t team) {
-  return team==173u ? FD_BADGE_UNITED : FD_BADGE_CHELSEA;
+  switch (team) {
+''' + badge_cases + '''
+    default: return 0u;
+  }
 }
 #define exhibition_team_catalog_name story_preview_team_name
 #define exhibition_team_catalog_badge story_preview_team_badge
@@ -384,6 +441,7 @@ def main():
     parser.add_argument('output', nargs='?', type=Path, default=ROOT / 'local-debug/frontdoor-v3-preview')
     parser.add_argument('--geometry-only', action='store_true')
     parser.add_argument('--animate', action='store_true', help='Render the production menu tween to an animated GIF')
+    parser.add_argument('--story-preview', type=Path, help='Optional local image from the stock Story player renderer')
     args = parser.parse_args()
     output = args.output.resolve();output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='pes-frontdoor-preview-') as temporary:
@@ -391,21 +449,28 @@ def main():
         source = (ROOT / 'source/overlay.c').read_text()
         (temp / 'preview.c').write_text(build_driver(source))
         (temp / 'ue4_hooks.h').write_text((ROOT / 'source/ue4_hooks.h').read_text().replace('#include "so_util.h"', 'typedef struct so_module so_module;'))
-        command = [shutil.which('cc') or shutil.which('gcc'), '-std=c11', '-O1',
+        command = [shutil.which('cc') or shutil.which('gcc'), '-std=c11', '-O1', '-DPES_MINI_SOCCER_EXPERIMENT=1',
                    '-I', str(temp), '-I', str(ROOT / 'source'), str(temp / 'preview.c'), '-lm', '-o', str(temp / 'preview.exe')]
         compile_result = subprocess.run(command, capture_output=True, text=True)
         if compile_result.returncode:
             print(compile_result.stderr);raise SystemExit(compile_result.returncode)
-        run = subprocess.run([str(temp / 'preview.exe')], cwd=temp, check=True, capture_output=True, text=True, timeout=30)
+        run = subprocess.run([str(temp / 'preview.exe')], cwd=temp, check=True, capture_output=True, text=True, timeout=60)
         print(run.stdout)
         frames = sorted(p for p in temp.glob('*.json') if p.stem[:2].isdigit())
         motion_frames = sorted(temp.glob('motion-*.json'))
-        pattern_frames = sorted(p for p in temp.glob('pattern-*.json') if p.stem != 'pattern-cycle-end')
+        idle_frames = sorted(p for p in temp.glob('idle-*.json') if p.stem != 'idle-cycle-end')
         if not args.geometry_only:
             assets = shared.textures(temp)
             assets[70] = Image.open(ROOT / 'data/frontdoor_flat_v3.bin').convert('RGBA')
             assets[76] = Image.open(ROOT / 'data/frontdoor_panels_v2.bin').convert('RGBA')
             assets[77] = Image.open(ROOT / 'data/mini_story_portraits.bin').convert('RGBA')
+            assets[78] = Image.open(ROOT / 'data/main_menu_portrait_mini_soccer.bin').convert('RGBA')
+            assets[79] = Image.open(ROOT / 'data/frontdoor_menu_court.bin').convert('RGBA')
+            assets[80] = Image.open(ROOT / 'data/frontdoor_menu_icons.bin').convert('RGBA')
+            if args.story_preview:
+                assets[86] = Image.open(args.story_preview).convert('RGBA')
+            for texture, mode in enumerate(('match', 'credits', 'modes', 'settings'), 81):
+                assets[texture] = Image.open(ROOT / 'data' / f'frontdoor_menu_{mode}.bin').convert('RGBA')
             # Luminance mask matches the runtime texture, not an edited image.
             header = (ROOT / 'source/team_rating_star.h').read_text()
             coverage = bytes(int(v, 16) for v in re.findall(r'0x([0-9a-fA-F]{2})', header))
@@ -418,9 +483,12 @@ def main():
             html = (output / 'index.html').read_text(encoding='utf-8')
             html = html.replace('Cup · News carousel direction', 'Flat Matchday · Full flow v3')
             html = html.replace('Cup UI review', 'Main flow UI review').replace('FootballNX / Design review 06', 'FootballNX / Flat Matchday v3')
-            links = [('01-title', 'Title'), ('02-main-menu', 'Main Menu'), ('06-exhibition', 'Exhibition'),
-                     ('06b-mini-players-one', 'Mini / 1 Player'), ('06c-mini-players-two', 'Mini / 2 Players'),
-                     ('07a-story-create', 'Create Player'), ('07b-story-hub', 'Story Hub'),
+            links = [('01-title', 'Title'), ('02-main-menu', 'Main Menu'), ('06-exhibition', 'Match'),
+                     ('08-modes', 'Modes'), ('08a-league-landing', 'League'), ('08b-cup-landing', 'Cup'),
+                     ('06a-mini-soccer', 'Mini Soccer'), ('06b-mini-players-one', 'Number of Player'),
+                     ('07j-story-landing', 'Become Footballer'), ('07k-story-slots', 'Story Slots'),
+                     (('07h-story-name-with-model' if args.story_preview else '07a-story-create'), 'Create Player'),
+                     ('07b-story-hub', 'Story Hub'),
                      ('07c-story-quests', 'Quests'), ('07e-story-training', 'Training'), ('07f-story-promotion', 'Promotion'),
                      ('09-select-league', 'Select League'), ('10-select-team-home', 'Select Team'),
                      ('12-teams-ready', 'Ready'), ('16-match-hub', 'Match Hub'), ('18-kits-home', 'Kits'), ('20-stadium', 'Stadium'),
@@ -435,19 +503,23 @@ def main():
                 clips[0].save(output / 'menu-focus-motion.gif', save_all=True, append_images=clips[1:],
                               duration=durations, loop=0, disposal=2, optimize=False)
                 del clips
-                clips = [shared.rasterize(json.loads(p.read_text()), assets) for p in pattern_frames]
-                clips[0].save(output / 'menu-pattern-loop.gif', save_all=True, append_images=clips[1:],
+                clips = [shared.rasterize(json.loads(p.read_text()), assets) for p in idle_frames]
+                clips[0].save(output / 'menu-cutout-idle.gif', save_all=True, append_images=clips[1:],
                               duration=100, loop=0, disposal=2, optimize=False)
-                html = html.replace('</main>', '<h2>Menu focus motion</h2><p class="meta">Tween 260 ms dari renderer produksi; urutan input sintetis, portrait ditahan agar gerak tile lebih jelas.</p><img src="menu-focus-motion.gif" alt="Menu kiri mengembang pada fokus dan mengecil ketika tidak aktif"></main>')
-                html = html.replace('</main>', '<h2>Focused pattern loop</h2><p class="meta">Loop UV 6 detik, preview diambil 10 fps; runtime mengikuti frame rate game. Border dan teks tidak bergerak.</p><img src="menu-pattern-loop.gif" alt="Pattern biru bergerak loop di dalam tile aktif"></main>')
+                html = html.replace('</main>', '<h2>Menu focus motion</h2><p class="meta">Transisi 260 ms dari renderer game dengan input sintetis.</p><img src="menu-focus-motion.gif" alt="Cutout berganti dan panel putih berubah bentuk saat fokus berpindah"></main>')
+                html = html.replace('</main>', '<h2>Cutout saat fokus diam</h2><img src="menu-cutout-idle.gif" alt="Cutout bergerak tipis saat fokus tetap sama"></main>')
             (output / 'index.html').write_text(html, encoding='utf-8')
         for path in frames:shutil.copy2(path, output / path.name)
         motion_output = output / 'motion';motion_output.mkdir(exist_ok=True)
-        for path in [*motion_frames, *temp.glob('retarget-*.json'), *temp.glob('pattern-*.json')]:
+        for path in [*motion_frames, *temp.glob('retarget-*.json'), *temp.glob('idle-*.json')]:
             shutil.copy2(path, motion_output / path.name)
-        sources = ['source/overlay.c', 'source/frontdoor_overlay.inc', 'source/mini_soccer_story_ui.inc',
+        sources = ['source/overlay.c', 'source/frontdoor_overlay.inc', 'source/frontdoor_main_menu.inc',
+                   'source/mini_soccer_story_ui.inc',
                    'source/master_league_overlay.inc', 'data/frontdoor_flat_v3.bin', 'data/frontdoor_panels_v2.bin',
-                   'data/mini_story_portraits.bin']
+                   'data/mini_story_portraits.bin', 'data/frontdoor_menu_court.bin',
+                   'data/main_menu_portrait_mini_soccer.bin', 'data/frontdoor_menu_icons.bin',
+                   'data/frontdoor_menu_match.bin', 'data/frontdoor_menu_credits.bin',
+                   'data/frontdoor_menu_modes.bin', 'data/frontdoor_menu_settings.bin']
         (output / 'provenance.json').write_text(json.dumps({
             'description': 'Production C presentation renderer; synthetic state; no game runtime, native lineup or saves',
             'source_sha256': {p: hashlib.sha256((ROOT / p).read_bytes()).hexdigest() for p in sources},

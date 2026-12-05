@@ -44,12 +44,13 @@ static int prematch_gameplan_save_preset(uint32_t side,uint32_t slot){
  assert(side==0u && slot==ML_CURRENT_PLAN_SLOT);editor_saved++;return save_ok;
 }
 static void main_menu_2p_team_selector_close(void){editor_closed++;}
-static uint64_t pause_editor_transition_tick;
+static uint64_t pause_editor_transition_tick, match_gameplan_seen_tick;
 static uint32_t live_gameplan_returning_to_pause;
 static uint64_t armGetSystemTick(void) { return 12345; }
 static void live_gameplan_cancel_portraits(void) {}
 static void live_gameplan_lock_substitutions(uint32_t side, int commit) {}
 static int pes_controller_exhibition_single_controller_mode(void) {return single_player;}
+static int pes_controller_story_gameplan_locked(void) {return 0;}
 static void exhibition_save_matchplan_sides(uint32_t mask) {saved = mask;}
 static void exhibition_publish_prepared_matchplan(void) {published++;}
 static void main_menu_2p_prematch_hub_cache_lineups(void) {}

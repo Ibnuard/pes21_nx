@@ -47,6 +47,7 @@ static so_module module;
 static unsigned hooks, resets;
 static uint32_t rain_choice, season;
 static void scene_runtime_note(const char *a,const char *b) {(void)a;(void)b;}
+static int mini_story_knockout_active(void) {return 0;}
 static uint32_t pes_controller_stadium_weather(void) {return rain_choice;}
 static uint32_t pes_controller_stadium_season(void) {return season;}
 static uint32_t pes_controller_stadium_turf_length(void) {return 2;}

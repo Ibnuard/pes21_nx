@@ -18,6 +18,11 @@ static uint32_t exhibition_settings_penalties, match_result_extra_time_started;
 static uint32_t match_result_half_menu_seen;
 static uint32_t home, away, stub_phase, stub_leg;
 static uint32_t local_rematch_valid, cup, league, career, manager, mini;
+#define PES_MINI_SOCCER_EXPERIMENT 1
+static uint32_t story_knockout;
+static int mini_story_knockout_active(void) { return story_knockout; }
+static int mini_story_lab_active(void) { return story_knockout; }
+static int competition_frontend_story_active(void) { return story_knockout; }
 static uint32_t local_rematch_transition_abi_ok=1;
 static uint32_t local_rematch_request, local_rematch_menu_ready;
 static int competition_frontend_cup_match_active(void) { return cup; }
@@ -64,6 +69,28 @@ class ResultFlowTests(unittest.TestCase):
         if not self.compiler:
             self.skipTest("gcc unavailable")
         self.hooks = (ROOT / "source/ue4_hooks.c").read_text()
+
+    def test_weekly_knockout_goes_straight_to_penalties(self):
+        body = r"""
+int main(void) {
+  uint32_t actions[4];
+  story_knockout=1;
+  home=away=2;
+  exhibition_settings_extra_time=1;
+  exhibition_settings_penalties=0;
+  stub_phase=MATCH_PHASE_INVALID;
+  assert(match_result_action_list(MATCH_RESULT_SURFACE_FULL_MENU,actions)==2);
+  assert(actions[0]==MATCH_RESULT_ACTION_PENALTIES);
+  stub_phase=MATCH_PHASE_PREV_PKMATCH;
+  match_result_final_seen=1;
+  assert(match_result_action_list(MATCH_RESULT_SURFACE_FULL_MENU,actions)==2);
+  assert(actions[0]==MATCH_RESULT_ACTION_PENALTIES);
+  stub_phase=MATCH_PHASE_END;
+  assert(match_result_action_list(MATCH_RESULT_SURFACE_FULL_MENU,actions)==1);
+  assert(actions[0]==MATCH_RESULT_ACTION_BACK_TO_MENU);
+}
+"""
+        build_and_run(self.compiler, harness(self.hooks, body))
 
     def test_local_rematch_is_only_offered_after_complete_match(self):
         body = r"""

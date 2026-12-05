@@ -1,5 +1,22 @@
 # Flat Matchday frontdoor
 
+## Main menu and submenus
+
+The main menu uses a compact white rail with five mode-specific backdrops. The experimental
+build puts Mini Soccer between Modes and Settings. A opens its three submodes
+and B returns to the main menu. Match opens Exhibition and 2 Player.
+
+Each main-menu focus has its own portrait, backdrop and white panel position.
+Match, Modes, Mini Soccer, League, Cup and Become Footballer reuse the compact
+layout with their own headings, panel positions and option icons. The blue
+accent follows the lower edge while both panel edges retain their angles.
+The monochrome menu icons use the authored eleven-sprite atlas. Each mode has one short description
+in plain language. The renderer uses
+the same 260 ms pose weights for portrait motion, backdrop crossfade and panel movement, so
+fast input can start a new transition from the current pose. The visible
+cutout drifts gently while focus remains on one row. The FootballNX27 logo
+uses the existing menu asset. Hit regions follow the fixed navigation rows.
+
 ## Scope and direction
 
 The presentation layer in `source/frontdoor_overlay.inc` covers the title,
@@ -102,14 +119,11 @@ vertices and draw/vertex budgets. Maximum observed: 509 / 4096 quads and
 also tested. Native GPU/performance, controller transitions and populated kit
 textures still require a device smoke test.
 
-`--animate` adds `menu-focus-motion.gif` from 33 production-rendered poses.
-Its input sequence is synthetic and the portrait is held still to isolate the
-tile motion. Additional host assertions cover fast reversals, inactive/reentry
-reset and identical poses at different update frequencies. Motion geometry
-is stored separately under `motion/` and is always tested.
-`menu-pattern-loop.gif` isolates the six-second background drift (10fps preview;
-runtime updates every game frame). Sixty sampled poses plus the exact cycle end
-check stable content geometry, strip isolation and a seamless loop boundary.
+`--animate` adds `menu-focus-motion.gif` with the cutout and panel transitions
+from the production renderer. `menu-cutout-idle.gif` shows the six-second idle
+loop. The input sequence is synthetic. Motion geometry is stored under
+`motion/`. Host checks cover quick reversals, idle loop continuity and
+identical poses at different update frequencies.
 
 Windows preview galleries explicitly use UTF-8; this includes the shared Cup
 writer and League reader/writer to avoid default-codepage failures.

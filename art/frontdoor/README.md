@@ -1,5 +1,16 @@
 # Flat Matchday assets
 
+## Main menu v146
+
+The five menu backdrops and Mini Soccer cutout use original ImageGen artwork.
+The white panel slides with fixed angles. Menu focus crossfades the backdrops
+and slides between five cutouts. The outline sprites are generated
+by build_menu_icons.py. The original FootballNX27 wordmark is shared with the
+title screen. The full prompts and runtime PNG paths are in
+`prompts-v146.json`.
+
+## Flat Matchday screens
+
 Direction: a white-to-ice-blue gradient, restrained pitch-line and dot patterns,
 blue/red accents, a compact icon/title menu rail on the left and an unframed
 existing player hero on the right. Main-menu descriptions are intentionally absent.

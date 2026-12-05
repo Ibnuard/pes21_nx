@@ -180,7 +180,7 @@ static char *stadium_lighting_source(const char *source) {
     edits[count].at=sheen.end;edits[count].length=0;
     snprintf(edits[count++].text,768,"\n\t%s.xyz = nxPitchSheen(%s.xyz,nxRoofLight);",sheen.variable,sheen.variable);
     edits[count].at=mask.end;edits[count].length=0;
-    snprintf(edits[count++].text,768,"\n\tif(nxDayStadium>0.5) %s.xyzw=vec4(1.0);",mask.variable);
+    snprintf(edits[count++].text,768,"\n\tif(nxDayStadium>0.5 && !nxStockPES()) %s.xyzw=vec4(1.0);",mask.variable);
     /* Remove only the two additive yellow material tints in the Day gate;
      * native paint/stripe samples, detail UVs and texture mips are retained. */
     const char *tline=t;while(tline>body && tline[-1]!='\n')--tline;
@@ -188,7 +188,7 @@ static char *stadium_lighting_source(const char *source) {
     const char *clamp=strstr(tline,"clamp(((");
     if(!clamp || clamp>t || sscanf(clamp,"clamp(((%15[v0123456789]",base)!=1)return NULL;
     edits[count].at=tint.end;edits[count].length=0;
-    snprintf(edits[count++].text,768,"\n\tif(nxDayStadium>0.5) %s.xyz=clamp(%s,vec3(0.0),vec3(1.0));",tint.variable,base);
+    snprintf(edits[count++].text,768,"\n\tif(nxDayStadium>0.5 && !nxStockPES()) %s.xyz=clamp(%s,vec3(0.0),vec3(1.0));",tint.variable,base);
   }
 finish_edits:
   if(!count)return NULL;

@@ -11,6 +11,28 @@ from stadium_lite_preview import host_math
 
 
 class StadiumLiteMathTests(unittest.TestCase):
+    def test_stock_pes_pitch_preserves_color_and_uses_the_konami_roof(self):
+        cc=shutil.which('g++')
+        if not cc:self.skipTest('Host C++ compiler unavailable')
+        build_and_run(cc,host_math()+r'''
+void same(vec3 a,vec3 b) {
+ assert(a.x==b.x && a.y==b.y && a.z==b.z);
+}
+int main() {
+ nxStadiumClimate=vec4(0,0,0,0);nxDayStadium=1;
+ const vec3 grass(.03,.07,.01), light(.8,.6,.4);
+ for(int x=-5250;x<=5250;x+=250)for(int y=-3400;y<=3400;y+=200) {
+  const vec3 p(x,y,0);
+  nxStadiumProfile=0;const float roof=nxRoofVisibility(p);
+  nxStadiumProfile=14;assert(nxRoofVisibility(p)==roof);
+  same(nxPitchMowing(grass,p),grass);
+  same(nxPitchGrain(grass,.8),grass);
+  same(nxPitchSheen(light,roof),light);
+  same(nxDirectLight(light,roof),light*mix(.12,1.0,roof));
+ }
+}
+''')
+
     def test_camp_nou_single_roof_keeps_midfield_clear_in_both_seasons(self):
         cc=shutil.which('g++')
         if not cc:self.skipTest('Host C++ compiler unavailable')

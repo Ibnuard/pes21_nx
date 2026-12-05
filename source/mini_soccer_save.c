@@ -1,6 +1,7 @@
 #include "mini_soccer_story.h"
 
 #include <errno.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,6 +15,7 @@ typedef struct {
   uint32_t magic;
   size_t size;
   int (*valid)(const void *);
+  size_t legacy_size;
 } MiniSave;
 
 typedef struct {
@@ -31,9 +33,13 @@ static int mini_save_competition_valid(const void *payload) {
       mini_competition_valid(competition);
 }
 
-static const MiniSave story_slot = {"story", 0x53534d46u, sizeof(MiniStory), mini_save_story_valid};
+static const MiniSave story_slots[MINI_STORY_SLOT_COUNT] = {
+    {"story", 0x53534d46u, sizeof(MiniStory), mini_save_story_valid, offsetof(MiniStory, career)},
+    {"story_2", 0x53534d46u, sizeof(MiniStory), mini_save_story_valid, offsetof(MiniStory, career)},
+    {"story_3", 0x53534d46u, sizeof(MiniStory), mini_save_story_valid, offsetof(MiniStory, career)},
+};
 static const MiniSave competition_slot = {"competition", 0x43534d46u,
-    sizeof(MiniSoccerCompetition), mini_save_competition_valid};
+    sizeof(MiniSoccerCompetition), mini_save_competition_valid, 0u};
 
 static void mini_save_path(const MiniSave *slot, unsigned copy, char path[64]) {
   snprintf(path, 64, "SaveData/footballnx_mini_%s_%c.bin", slot->name, copy ? 'b' : 'a');
@@ -61,12 +67,15 @@ static uint32_t mini_save_read_copy(const MiniSave *slot, unsigned copy, void *p
   mini_save_path(slot, copy, path);
   FILE *stream = fopen(path, "rb");
   if (!stream) return 0u;
-  MiniSaveHeader header;
+  MiniSaveHeader header = {0};
+  memset(payload, 0, slot->size);
   const int read = fread(&header, sizeof(header), 1u, stream) == 1u &&
-      header.magic == slot->magic && header.version == 1u && header.size == slot->size &&
-      fread(payload, slot->size, 1u, stream) == 1u && fgetc(stream) == EOF && !ferror(stream);
+      header.magic == slot->magic &&
+      ((header.version == (slot->legacy_size ? 2u : 1u) && header.size == slot->size) ||
+       (slot->legacy_size && header.version == 1u && header.size == slot->legacy_size)) &&
+      fread(payload, header.size, 1u, stream) == 1u && fgetc(stream) == EOF && !ferror(stream);
   const int closed = fclose(stream) == 0;
-  if (!read || !closed || header.checksum != mini_save_checksum(payload, slot->size) ||
+  if (!read || !closed || header.checksum != mini_save_checksum(payload, header.size) ||
       !slot->valid(payload)) return 0u;
   return header.sequence;
 }
@@ -104,7 +113,7 @@ static int mini_save_write(const MiniSave *slot, const void *payload) {
   FILE *stream = sequence ? fopen(path, "wb") : NULL;
   int saved = 0;
   if (stream) {
-    const MiniSaveHeader header = {slot->magic, 1u, slot->size, sequence,
+    const MiniSaveHeader header = {slot->magic, slot->legacy_size ? 2u : 1u, slot->size, sequence,
         mini_save_checksum(payload, slot->size)};
     const int written = fwrite(&header, sizeof(header), 1u, stream) == 1u &&
         fwrite(payload, slot->size, 1u, stream) == 1u && fflush(stream) == 0;
@@ -115,9 +124,18 @@ static int mini_save_write(const MiniSave *slot, const void *payload) {
   return saved;
 }
 
-int mini_story_load(MiniStory *story) { return story && mini_save_load(&story_slot, story); }
-int mini_story_save(const MiniStory *story) { return story && mini_save_write(&story_slot, story); }
-int mini_story_save_exists(void) { return mini_save_exists(&story_slot); }
+int mini_story_load_slot(unsigned slot, MiniStory *story) {
+  return slot < MINI_STORY_SLOT_COUNT && story && mini_save_load(&story_slots[slot], story);
+}
+int mini_story_save_slot(unsigned slot, const MiniStory *story) {
+  return slot < MINI_STORY_SLOT_COUNT && story && mini_save_write(&story_slots[slot], story);
+}
+int mini_story_slot_exists(unsigned slot) {
+  return slot < MINI_STORY_SLOT_COUNT && mini_save_exists(&story_slots[slot]);
+}
+int mini_story_load(MiniStory *story) { return mini_story_load_slot(0u, story); }
+int mini_story_save(const MiniStory *story) { return mini_story_save_slot(0u, story); }
+int mini_story_save_exists(void) { return mini_story_slot_exists(0u); }
 int mini_competition_load(MiniSoccerCompetition *competition) {
   return competition && mini_save_load(&competition_slot, competition);
 }

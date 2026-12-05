@@ -14,14 +14,22 @@
 #include "mini_soccer.h"
 #if PES_MINI_SOCCER_EXPERIMENT
 static int mini_story_lab_active(void);
-static void mini_story_lab_begin(void);
+static int mini_story_knockout_active(void);
+static uint32_t mini_story_locked_difficulty(void);
+static void mini_story_lab_begin(const MiniStoryFixture *fixture, const MiniStoryPlayer *player);
 static void mini_story_lab_end(void);
 static void mini_story_lab_cursor_ready(void *info);
+static int mini_story_lab_accepts_pad(const void *cursor, uint32_t player);
 static void mini_story_lab_stats_snapshot(const void *stats);
 static void mini_story_lab_log_result(void);
-static void mini_story_lab_apply_camera(void);
-static void mini_story_model_open(uint32_t buttons);
-static int mini_story_model_frame(uint32_t buttons);
+static uint32_t mini_story_match_length(void);
+static int mini_story_match_bind(void *match);
+static int mini_story_match_card(uint32_t side, uint32_t order, uint32_t member, MiniStoryPlayer *player);
+static void mini_story_match_result(uint32_t home_goals, uint32_t away_goals, int score_ready);
+static void mini_story_profile_apply(void *record, const MiniStoryPlayer *profile,
+    const uint8_t ratings[MINI_STORY_RATING_COUNT]);
+static void mini_story_profile_bind_match(uint32_t id, const MiniStoryPlayer *profile);
+static void main_menu_activate_story_match(void);
 #endif
 #include "scoreboard_aggregate_policy.h"
 #include "prematch_kit_navigation.h"
@@ -409,6 +417,10 @@ static void (*exhibition_setup_random_condition)(const uint32_t *team_id,
 static void (*exhibition_competition_set_var)(void *competition, uint32_t var_enabled);
 static void *(*exhibition_commonwork_get_competition)(void *common_work, uint16_t id);
 static void (*match_pause_pad_event_back)(void *window);
+#if PES_MINI_SOCCER_EXPERIMENT
+static void (*match_story_pause_exec_return)(void *window);
+static uint32_t (*match_story_cursor_name_disp_original)(void *model, uint32_t index);
+#endif
 static int (*matchplan_squad_load)(void);
 static int (*matchplan_squad_save)(void);
 static uint32_t (*matchplan_common_get_member_id)(const void *common,
@@ -1265,7 +1277,11 @@ static void *pause_record_get_stats(void *record) {
       if (pause_score_get) __atomic_store_n(&pause_scores[side], pause_score_get(team, 5), __ATOMIC_RELAXED);
       // Native TimeUpDemo uses HalfKind 4 as the shootout tiebreaker;
       // HalfKind 5 is the regulation + extra-time total, excluding penalties.
-      if (pause_score_get && (competition_frontend_cup_match_active() ||
+      if (pause_score_get && (
+#if PES_MINI_SOCCER_EXPERIMENT
+                             mini_story_knockout_active() ||
+#endif
+                             competition_frontend_cup_match_active() ||
                              competition_frontend_league_match_active()))
         __atomic_store_n(&pause_penalty_scores[side], pause_score_get(team, 4), __ATOMIC_RELAXED);
       float control = pause_stats_control(stats, side, 5);
@@ -1615,6 +1631,11 @@ static _Alignas(4) uint32_t exhibition_team_category_index;
 static _Alignas(4) uint32_t exhibition_home_team_id;
 static _Alignas(4) uint32_t exhibition_away_team_id;
 static _Alignas(8) uint64_t match_replay_seen_tick;
+#if PES_MINI_SOCCER_EXPERIMENT
+static uint32_t story_replay_latch_verified;
+static uintptr_t story_replay_skip_owner;
+static uint64_t story_replay_skip_tick;
+#endif
 static _Alignas(8) uintptr_t match_replay_owner;
 static _Alignas(4) uint32_t match_replay_goal_active;
 static _Alignas(4) uint32_t match_replay_feedback_value;
@@ -1901,8 +1922,7 @@ int pes_controller_nameplate_ready(void) {
 
 uint32_t pes_controller_stamina_bars(PesStaminaBarSnapshot *bars,
                                      uint32_t capacity) {
-  if (!bars || !capacity || !pes_controller_nameplate_ready() ||
-      pes_mobile_control_active_mode() == PES_MOBILE_CONTROL_UNKNOWN)
+  if (!bars || !capacity || !pes_controller_nameplate_ready())
     return 0u;
 
   // Cache only complete snapshots. During a cursor hand-off the native
@@ -1984,11 +2004,16 @@ uint32_t pes_controller_stamina_bars(PesStaminaBarSnapshot *bars,
 
 int pes_controller_match_hud_inplay(void) {
   const uint64_t seen = __atomic_load_n(&match_hud_inplay_tick, __ATOMIC_ACQUIRE);
+  const int allow_hud = pes_mobile_control_active_mode() != PES_MOBILE_CONTROL_UNKNOWN
+#if PES_MINI_SOCCER_EXPERIMENT
+      || pes_controller_story_spectating()
+#endif
+      ;
   PesControllerSnapshot surface = {0};
   pes_controller_surface_cached_snapshot(&surface);
   return seen && armTicksToNs(armGetSystemTick() - seen) <= 80000000ULL &&
       surface.surface == PES_CONTROLLER_SURFACE_NONE &&
-      pes_mobile_control_active_mode() != PES_MOBILE_CONTROL_UNKNOWN &&
+      allow_hud &&
       !pes_controller_replay_active() && !pes_controller_goal_demo_active() &&
       !pes_controller_cinematic_skip_active() &&
       !pes_controller_fix_demo_skip_active() &&
@@ -2083,6 +2108,7 @@ uint32_t pes_controller_pause_settings_count(void) {
              : 7u;
 }
 const char *pes_controller_pause_settings_title(void) {
+  if (pes_controller_story_pause_settings_locked()) return "GENERAL SETTINGS LOCKED";
   return __atomic_load_n(&pause_settings_page, __ATOMIC_ACQUIRE) ==
                  PAUSE_SETTINGS_PAGE_CAMERA
              ? "CAMERA SETTINGS"
@@ -3409,6 +3435,10 @@ static void *exhibition_get_tmpdb_match(void) {
 // per-match tmpdb field. Keep both copies synchronized whenever the player
 // changes COM difficulty and again after match-plan data is rebuilt.
 static void exhibition_apply_cpu_level(uint32_t level, void *match) {
+#if PES_MINI_SOCCER_EXPERIMENT
+  const uint32_t locked = mini_story_locked_difficulty();
+  if (locked) level = locked;
+#endif
   if (level >= EXHIBITION_CPU_LEVEL_COUNT)
     level = 2;
   if (exhibition_set_test_match_cpu_level)
@@ -3418,6 +3448,19 @@ static void exhibition_apply_cpu_level(uint32_t level, void *match) {
   if (match && exhibition_match_set_match_level)
     exhibition_match_set_match_level(match, level);
   __atomic_store_n(&exhibition_cpu_level_value, level, __ATOMIC_RELEASE);
+}
+
+int pes_controller_story_gameplan_locked(void) {
+#if PES_MINI_SOCCER_EXPERIMENT
+  return mini_story_locked_difficulty() != 0u;
+#else
+  return 0;
+#endif
+}
+
+int pes_controller_story_pause_settings_locked(void) {
+  return pes_controller_story_gameplan_locked() &&
+      __atomic_load_n(&pause_settings_page, __ATOMIC_ACQUIRE) == PAUSE_SETTINGS_PAGE_GENERAL;
 }
 
 // MatchSetup rebuilds parts of tmpdb::Match after the custom selector closes.
@@ -3436,20 +3479,22 @@ static void exhibition_apply_match_settings(void *match) {
   uint32_t match_time = __atomic_load_n(
       &exhibition_settings_match_time, __ATOMIC_ACQUIRE);
 #if PES_MINI_SOCCER_EXPERIMENT
-  if (mini_story_lab_active()) match_time = 7u;
+  if (mini_story_lab_active()) match_time = mini_story_match_length();
 #endif
   const uint32_t extra_time =
 #if PES_MINI_SOCCER_EXPERIMENT
-      !competition_frontend_mini_match_active() &&
+      !competition_frontend_mini_match_active() && !mini_story_lab_active() &&
 #endif
       __atomic_load_n(
       &exhibition_settings_extra_time, __ATOMIC_ACQUIRE);
   const uint32_t penalties =
 #if PES_MINI_SOCCER_EXPERIMENT
-      !competition_frontend_mini_match_active() &&
+      mini_story_knockout_active() ||
+      (!competition_frontend_mini_match_active() && !mini_story_lab_active() &&
+       __atomic_load_n(&exhibition_settings_penalties, __ATOMIC_ACQUIRE));
+#else
+      __atomic_load_n(&exhibition_settings_penalties, __ATOMIC_ACQUIRE);
 #endif
-      __atomic_load_n(
-      &exhibition_settings_penalties, __ATOMIC_ACQUIRE);
   if (exhibition_match_set_time_zone)
     exhibition_match_set_time_zone(match, time_zone);
   // Native Match keeps TWO copies: its rule at +0x13c and the renderer's
@@ -3999,6 +4044,10 @@ uintptr_t pes_exhibition_match_setup_data_entry(void) {
       !exhibition_rebase_prepared_matchplan())
     fatal_error("Exhibition squad publication refused before MatchSetup");
   exhibition_publish_prepared_matchplan();
+#if PES_MINI_SOCCER_EXPERIMENT
+  if (!mini_story_match_bind(exhibition_get_tmpdb_match()))
+    fatal_error("Story player binding refused before MatchSetup");
+#endif
   if (__atomic_load_n(&exhibition_session_active, __ATOMIC_ACQUIRE)) {
     __atomic_store_n(&exhibition_match_settings_armed, 1u, __ATOMIC_RELEASE);
     exhibition_apply_cpu_level(
@@ -4042,6 +4091,10 @@ static int exhibition_refresh_match_settings(void) {
   exhibition_settings_match = match;
   if (exhibition_match_get_match_level) {
     const uint32_t level = exhibition_match_get_match_level(match);
+#if PES_MINI_SOCCER_EXPERIMENT
+    if (mini_story_locked_difficulty()) exhibition_apply_cpu_level(level, match);
+    else
+#endif
     if (level < EXHIBITION_CPU_LEVEL_COUNT)
       __atomic_store_n(&exhibition_cpu_level_value, level, __ATOMIC_RELEASE);
   }
@@ -4064,7 +4117,7 @@ static int exhibition_refresh_match_settings(void) {
 
 static void exhibition_adjust_match_setting(int direction) {
   void *match = exhibition_settings_match;
-  if (!match || !direction ||
+  if (!match || !direction || pes_controller_story_gameplan_locked() ||
       !__atomic_load_n(&exhibition_settings_popup_open, __ATOMIC_ACQUIRE))
     return;
 
@@ -4391,6 +4444,12 @@ static int exhibition_pesdb_team_rating(uint32_t team_id, uint32_t *forward,
   (void)defence;
   return 0;
 #endif
+}
+
+unsigned pes_mini_story_team_rating(uint32_t team) {
+  uint32_t attack, midfield, defence;
+  return exhibition_pesdb_team_rating(team, &attack, &midfield, &defence)
+      ? (attack + midfield + defence + 1u) / 3u : 0u;
 }
 
 #define EXHIBITION_ARRAY_COUNT(array) (sizeof(array) / sizeof((array)[0]))
@@ -6074,6 +6133,10 @@ static int exhibition_rebase_prepared_matchplan(void) {
   exhibition_matchplan_setup_tmpdb(plan);
   native_lab_assign_matchplan_pads(plan);
   if (!exhibition_save_matchplan_sides(3u)) return 0;
+#if PES_MINI_SOCCER_EXPERIMENT
+  if (!mini_story_match_bind(match))
+    return exhibition_prematch_commit_refused("story-player",0u,UINT32_MAX,0u,1u);
+#endif
   scene_runtime_note("prematch", "v65 native HOME/AWAY team keys verified; both edited squads committed");
   return 1;
 }
@@ -6813,7 +6876,7 @@ int pes_controller_menu_touch_target(float *normalized_x,
   }
   if (pes_main_menu_controller_active()) {
     const uint32_t index = pes_main_menu_focus_index();
-    if(index==NX_MAIN_MENU_ONLINE_NATIVE) {
+    if(index==NX_MAIN_MENU_MINI_NATIVE) {
       if(normalized_x)*normalized_x=.5f;
       if(normalized_y)*normalized_y=.05f;
       return 1; /* Inert native coordinate; custom confirm queue owns tile 5. */
@@ -7282,11 +7345,20 @@ const char *pes_controller_custom_match_settings_value(uint32_t index) {
   if (index == 0)
     return nx_time_preference_label(pes_controller_stadium_time_preference());
   if (index == 1) {
-    const uint32_t minutes = __atomic_load_n(&exhibition_settings_match_time,
+    uint32_t minutes = __atomic_load_n(&exhibition_settings_match_time,
                                              __ATOMIC_ACQUIRE);
+#if PES_MINI_SOCCER_EXPERIMENT
+    if (mini_story_lab_active()) minutes = mini_story_match_length();
+#endif
     if (minutes == 3) return "3 MIN";
     return minutes >= 5 && minutes <= 10 ? match_time_labels[minutes - 5]
                                          : "10 MIN";
+  }
+  if ((index == 2u || index == 3u) && pes_controller_story_gameplan_locked()) {
+#if PES_MINI_SOCCER_EXPERIMENT
+    if (index == 3u && mini_story_knockout_active()) return "ON";
+#endif
+    return "OFF";
   }
   if (index == 2)
     return __atomic_load_n(&exhibition_settings_extra_time,
@@ -7956,8 +8028,8 @@ static void prematch_gameplan_load_portraits(uint32_t side) {
     const uint32_t portrait_id = state->players[index].portrait_id;
     if (exhibition_gameplan_portrait_ids[side][index] == portrait_id)
       continue;
-    if (!portrait_id) {
-      exhibition_gameplan_portrait_ids[side][index] = 0;
+    if (!portrait_id || portrait_id == PES_GAMEPLAN_PORTRAIT_STORY) {
+      exhibition_gameplan_portrait_ids[side][index] = portrait_id;
       continue;
     }
     // Keep the slot retryable when the archive is not ready yet. This is
@@ -8434,6 +8506,18 @@ static void prematch_gameplan_refresh_side(uint32_t side) {
     }
     entry->portrait_id = prematch_gameplan_portrait_id(player,
                                                        entry->player_id);
+#if PES_MINI_SOCCER_EXPERIMENT
+    MiniStoryPlayer story_player;
+    if (mini_story_match_card(side, entry->order_no, entry->member_id, &story_player)) {
+      MiniStoryView story;
+      competition_frontend_story_view(&story);
+      static const uint8_t natural_roles[] = {1u, 5u, 12u};
+      snprintf(entry->name, sizeof(entry->name), "%s", story_player.name);
+      if (!entry->starting) entry->role = natural_roles[story_player.role];
+      entry->overall = story.overall;
+      entry->portrait_id = entry->starting ? PES_GAMEPLAN_PORTRAIT_STORY : 0u;
+    }
+#endif
     if (player && match_tmpdb_player_get_data) {
       uint32_t preferred_foot = 0;
       uint32_t shot_power = 0;
@@ -9671,14 +9755,18 @@ static int exhibition_gameplan_open_custom(void) {
 static void prematch_gameplan_process_root(uint32_t side, uint32_t action) {
   PrematchGameplanSide *state = &exhibition_gameplan_sides[side];
   if (live_gameplan_window && action == PES_PAUSE_INPUT_BACK) {
+    const int story_locked = pes_controller_story_gameplan_locked();
+    if (story_locked && side != 0u) return;
     state->waiting = !state->waiting;
-    if (state->waiting && (pes_controller_exhibition_single_controller_mode() ||
-        exhibition_gameplan_sides[1u - side].waiting)) {
+    if (story_locked || (state->waiting && (pes_controller_exhibition_single_controller_mode() ||
+        exhibition_gameplan_sides[1u - side].waiting))) {
       void *window = live_gameplan_window;
-      live_gameplan_lock_substitutions(0, 1);
-      if (!pes_controller_exhibition_single_controller_mode())
-        live_gameplan_lock_substitutions(1, 1);
-      exhibition_save_matchplan_sides(pes_controller_exhibition_single_controller_mode() ? 1u : 3u);
+      if (!story_locked) {
+        live_gameplan_lock_substitutions(0, 1);
+        if (!pes_controller_exhibition_single_controller_mode())
+          live_gameplan_lock_substitutions(1, 1);
+        exhibition_save_matchplan_sides(pes_controller_exhibition_single_controller_mode() ? 1u : 3u);
+      }
       // Publish the opaque Pause cover before taking down the editor. Native
       // Footer/WindowMobile animate for several frames before Pause is ready.
       __atomic_store_n(&pause_editor_transition_tick, armGetSystemTick(), __ATOMIC_RELEASE);
@@ -9686,6 +9774,8 @@ static void prematch_gameplan_process_root(uint32_t side, uint32_t action) {
       live_gameplan_cancel_portraits();
       __atomic_store_n(&exhibition_gameplan_custom_active, 0, __ATOMIC_RELEASE);
       live_gameplan_window = NULL;
+      if (story_locked)
+        __atomic_store_n(&match_gameplan_seen_tick, 0, __ATOMIC_RELEASE);
       // Original Back commits match-plan reservations and returns to Pause.
       if (live_gameplan_footer) live_gameplan_footer(window, 1u);
     }
@@ -9721,9 +9811,11 @@ static void prematch_gameplan_process_root(uint32_t side, uint32_t action) {
     }
     // Commit both sides before handing the hub back to the frontend. Stock
     // Strategy only reloads the local HOME side on some Exhibition builds.
-    exhibition_save_matchplan_sides(3u);
-    exhibition_publish_prepared_matchplan();
-    main_menu_2p_prematch_hub_cache_lineups();
+    if (!pes_controller_story_gameplan_locked()) {
+      exhibition_save_matchplan_sides(3u);
+      exhibition_publish_prepared_matchplan();
+      main_menu_2p_prematch_hub_cache_lineups();
+    }
     __atomic_store_n(&exhibition_gameplan_custom_active, 0,
                      __ATOMIC_RELEASE);
     main_menu_2p_prematch_hub_input_armed[0] = 0;
@@ -10094,6 +10186,14 @@ static void exhibition_gameplan_process_pending(void) {
     const uint32_t pressed = (packet >> 8) & 0xffu;
     const uint32_t released = (packet >> 16) & 0xffu;
     const int connected = (sample & PES_GAMEPLAN_BUTTON_CONNECTED) != 0;
+    if (pes_controller_story_gameplan_locked()) {
+      if (action == PES_PAUSE_INPUT_BACK) prematch_gameplan_process_root(side, action);
+      else if (action == PES_PAUSE_INPUT_CONDITION) state->condition_mode ^= 1u;
+      else if (action == PES_PAUSE_INPUT_UP && state->bench_focus) state->bench_focus--;
+      else if (action == PES_PAUSE_INPUT_DOWN && state->bench_focus + 1u < state->bench_count)
+        state->bench_focus++;
+      continue;
+    }
     const int page_substitute =
         state->page == PES_PREMATCH_GAMEPLAN_PAGE_SUBSTITUTE;
     /* HID reports a held analog/D-pad direction once. Keep a long reserve
@@ -11009,12 +11109,10 @@ int pes_controller_menu_physical_tap(float normalized_x,
     }
     return 0;
   }
-    if (pes_main_menu_controller_active()) {
-      if (normalized_x >= 0.050f && normalized_x <= 0.457f &&
-          normalized_y >= 0.327f && normalized_y <= 0.858f) {
-        uint32_t row=nx_menu_hit_row(normalized_y,main_menu_native_to_visual(main_menu_focus_index));
+  if (pes_main_menu_controller_active()) {
+    const uint32_t row=nx_menu_hit_row(normalized_x,normalized_y);
+    if (row<NX_MAIN_MENU_COUNT)
       main_menu_apply_focus(main_menu_visual_to_native(row));
-    }
     // Custom tiles consume touch locally. Never replay these coordinates
     // against the unrelated native tile grid or an invisible native dialog.
     return 0;
@@ -12761,10 +12859,6 @@ void pes_main_menu_pad_axes(float x, float y) {
 }
 void pes_main_menu_pad_event(uint32_t buttons, uint32_t previous_buttons) {
   static NxManagerDevShortcut dev_shortcut;
-#if PES_MINI_SOCCER_EXPERIMENT
-  if (mini_story_model_frame(buttons)) return;
-  mini_story_lab_apply_camera();
-#endif
   /* Network completion and TEST-clock polling must progress while the loading
    * cover blocks controller input. In particular, the clock cover is released
    * by the frontend tick itself, rather than by the HTTP worker. */
@@ -12787,12 +12881,6 @@ void pes_main_menu_pad_event(uint32_t buttons, uint32_t previous_buttons) {
    * native controller gate, otherwise Exhibition/2P falls through to the
    * rebuilt main page instead of opening its selector. */
   const uint32_t queued_action = competition_frontend_take_action();
-#if PES_MINI_SOCCER_EXPERIMENT
-  if (queued_action == COMPETITION_ACTION_MINI_STORY_MODEL) {
-    mini_story_model_open(buttons);
-    return;
-  }
-#endif
   if (queued_action == COMPETITION_ACTION_MINI_STORY_NAME) {
     main_menu_story_name_input();
     return;
@@ -12836,12 +12924,6 @@ void pes_main_menu_pad_event(uint32_t buttons, uint32_t previous_buttons) {
         (int16_t)menu_axes,(int16_t)(menu_axes>>16),
         armTicksToNs(armGetSystemTick())/1000000u);
     const uint32_t action = competition_frontend_take_action();
-#if PES_MINI_SOCCER_EXPERIMENT
-    if (action == COMPETITION_ACTION_MINI_STORY_MODEL) {
-      mini_story_model_open(buttons);
-      return;
-    }
-#endif
     if (action == COMPETITION_ACTION_MINI_STORY_NAME) {
       main_menu_story_name_input();
       return;
@@ -12977,8 +13059,9 @@ void pes_main_menu_pad_event(uint32_t buttons, uint32_t previous_buttons) {
 void pes_main_menu_simplify(void *window) {
   static int logged;
 #if PES_MINI_SOCCER_EXPERIMENT
-  const int return_story_lab = mini_story_lab_active();
-  const int return_footballer = mini_soccer_footballer_active() && !local_rematch_request;
+  const int return_story_lab = mini_story_lab_active() && !competition_frontend_story_active();
+  const int return_footballer = mini_soccer_footballer_active() &&
+      !competition_frontend_story_active() && !local_rematch_request;
   /* Rematch travels through the native menu before dispatching its queued
    * fixture. A deliberate return to the menu ends the 7v7 scope instead. */
   if (!local_rematch_request) {
@@ -13170,8 +13253,7 @@ static void main_menu_activate_match_mode(uint32_t mode) {
     return;
   }
   if (mode == COMPETITION_ACTION_MINI_STORY_MATCH) {
-    // Wait for a verified match-local created-player binding.
-    competition_frontend_story_handoff_result(0);
+    main_menu_activate_story_match();
     return;
   }
   if (mode == COMPETITION_ACTION_MINI_FOOTBALLER || mode == COMPETITION_ACTION_MINI_COMPETITION) {
@@ -13275,6 +13357,30 @@ static void main_menu_activate_mini_fixture(int footballer) {
   }
 }
 
+static void main_menu_activate_story_match(void) {
+  MiniStoryFixture fixture;
+  MiniStoryPlayer player;
+  if (!competition_frontend_story_fixture(&fixture, &player, NULL) ||
+      !mini_story_player_valid(&player) || !mini_soccer_begin()) {
+    competition_frontend_story_handoff_result(0);
+    scene_runtime_note("mini story", "fixture or arena admission refused");
+    return;
+  }
+  mini_soccer_footballer_end();
+  mini_story_lab_begin(&fixture, &player);
+  __atomic_store_n(&exhibition_home_team_id, fixture.home, __ATOMIC_RELEASE);
+  __atomic_store_n(&exhibition_away_team_id, fixture.away, __ATOMIC_RELEASE);
+  const int started = main_menu_start_exhibition_match();
+  local_rematch_session = 0u;
+  if (!started) {
+    mini_story_lab_end();
+    mini_soccer_end();
+  }
+  competition_frontend_story_handoff_result(started);
+  if (started) scene_runtime_note("mini story", fixture.starter ?
+      "fixture armed with created player starting" : "fixture armed with created player on bench");
+}
+
 static void main_menu_activate_story_bench_test(void) {
   const uint32_t home = competition_frontend_mini_selected_team();
   const uint32_t away = competition_frontend_mini_random_opponent(home);
@@ -13283,7 +13389,7 @@ static void main_menu_activate_story_bench_test(void) {
     return;
   }
   mini_soccer_footballer_end();
-  mini_story_lab_begin();
+  mini_story_lab_begin(NULL, NULL);
   __atomic_store_n(&exhibition_home_team_id, home, __ATOMIC_RELEASE);
   __atomic_store_n(&exhibition_away_team_id, away, __ATOMIC_RELEASE);
   __atomic_store_n(&main_menu_2p_team_selector_exhibition_mode, 1u, __ATOMIC_RELEASE);
@@ -13409,10 +13515,12 @@ static void main_menu_activate_league_fixture(void) {
 }
 
 static void main_menu_activate_choice(uint32_t choice) {
-  if(choice==NX_MAIN_MENU_ONLINE_NATIVE) {
-    competition_frontend_open_online_league();
+#if PES_MINI_SOCCER_EXPERIMENT
+  if(choice==NX_MAIN_MENU_MINI_NATIVE) {
+    competition_frontend_open_mini_modes(0u);
     return;
   }
+#endif
   /* The native four-tile page remains the stable entry point.  Match and
    * Modes now open the modular competition frontend; the old native setup
    * paths are reached only after the frontend returns an explicit action. */
@@ -14769,6 +14877,21 @@ static uint32_t pes_match_replay_mode_main(void *replay,
   // Cobra's replay skip bit during the same frame.
   match_replay_publish(replay);
   referee_probe_replay_enter(replay);
+#if PES_MINI_SOCCER_EXPERIMENT
+  if (story_replay_latch_verified && match_replay_mode_main_original &&
+      pes_controller_story_spectating() && replay &&
+      __atomic_load_n(&story_replay_skip_owner, __ATOMIC_ACQUIRE) == (uintptr_t)replay &&
+      armTicksToNs(armGetSystemTick() -
+          __atomic_load_n(&story_replay_skip_tick, __ATOMIC_ACQUIRE)) <= 600000000ULL) {
+    // CheckSkip honors this native latch after its own replay safety gates.
+    uint8_t *skip = (uint8_t *)replay + 0x11u;
+    const uint8_t previous = *skip;
+    *skip = 1u;
+    const uint32_t result = match_replay_mode_main_original(replay, context);
+    if (*skip == 1u) *skip = previous;
+    return result;
+  }
+#endif
   return match_replay_mode_main_original
              ? match_replay_mode_main_original(replay, context)
              : 0;
@@ -14780,6 +14903,11 @@ static uint32_t pes_match_replay_mode_end(void *replay,
                               ? match_replay_mode_end_original(replay, context)
                               : 0;
   referee_probe_replay_end(replay);
+#if PES_MINI_SOCCER_EXPERIMENT
+  uintptr_t story_owner = (uintptr_t)replay;
+  __atomic_compare_exchange_n(&story_replay_skip_owner, &story_owner, 0, 0,
+                              __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+#endif
   uintptr_t expected = (uintptr_t)replay;
   if (__atomic_compare_exchange_n(&match_replay_owner, &expected, 0, 0,
                                   __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
@@ -14799,6 +14927,18 @@ static int match_native_replay_active_at(uint64_t now) {
   const uint64_t seen =
       __atomic_load_n(&match_replay_seen_tick, __ATOMIC_ACQUIRE);
   return owner && seen && armTicksToNs(now - seen) <= 1000000000ULL;
+}
+
+void pes_controller_story_replay_skip_request(void) {
+#if PES_MINI_SOCCER_EXPERIMENT
+  if (!story_replay_latch_verified || !pes_controller_story_spectating()) return;
+  const uint64_t now = armGetSystemTick();
+  const uintptr_t owner = __atomic_load_n(&match_replay_owner, __ATOMIC_ACQUIRE);
+  if (owner && match_native_replay_active_at(now)) {
+    __atomic_store_n(&story_replay_skip_tick, now, __ATOMIC_RELEASE);
+    __atomic_store_n(&story_replay_skip_owner, owner, __ATOMIC_RELEASE);
+  }
+#endif
 }
 
 static int match_native_demo_active_at(uint64_t now, uintptr_t *owner_out) {
@@ -15988,6 +16128,10 @@ void pes_controller_surface_snapshot(PesControllerSnapshot *snapshot) {
     // A Cup-final ceremony owns Skip while overview is held. An old goal or
     // replay heartbeat must not route this input to a retired native owner.
     surface = PES_CONTROLLER_SURFACE_CINEMATIC;
+#if PES_MINI_SOCCER_EXPERIMENT
+  } else if (pes_controller_story_spectating() && match_native_replay_active_at(now)) {
+    surface = PES_CONTROLLER_SURFACE_REPLAY;
+#endif
   } else if (goal_active) {
     surface = PES_CONTROLLER_SURFACE_GOAL_DEMO;
     goal_player =
@@ -17145,7 +17289,9 @@ static void pause_settings_prepare_match_camera(void) {
   // retain the new match's other camera bytes, not a stale resident snapshot.
   settings[0] = preset.native_type;
 #if PES_MINI_SOCCER_EXPERIMENT
-  if (mini_soccer_footballer_active()) { settings[0] = 10u; settings[1] = 1u; }
+  if (mini_soccer_footballer_active()) {
+    settings[0] = 10u; settings[1] = 1u;
+  }
 #endif
   __atomic_store_n(&pause_camera_dynamic_wide_custom,
                    preset.dynamic_wide_custom, __ATOMIC_RELEASE);
@@ -17316,7 +17462,8 @@ static uint32_t pes_match_pause_camera_update(void *window,
   } else if (action == PES_PAUSE_INPUT_LEFT ||
       action == PES_PAUSE_INPUT_RIGHT || action == PES_PAUSE_INPUT_DECIDE) {
     if (page == PAUSE_SETTINGS_PAGE_GENERAL) {
-      pause_settings_adjust_general(pause_settings_focus, action);
+      if (!pes_controller_story_pause_settings_locked())
+        pause_settings_adjust_general(pause_settings_focus, action);
       return result;
     }
     if (pause_settings_focus) {
@@ -17479,10 +17626,18 @@ static uint32_t match_result_action_list(uint32_t surface, uint32_t *actions) {
   const uint32_t leg = competition_frontend_match_leg(&first_home, &first_away);
   const int drawn = !scores ||
       (leg == 2u ? home + first_home == away + first_away : home == away);
+  const int story_knockout =
+#if PES_MINI_SOCCER_EXPERIMENT
+      mini_story_knockout_active();
+#else
+      0;
+#endif
   const int extra_time =
-      __atomic_load_n(&exhibition_settings_extra_time, __ATOMIC_ACQUIRE) != 0;
+      !story_knockout && __atomic_load_n(&exhibition_settings_extra_time,
+                                         __ATOMIC_ACQUIRE) != 0;
   const int penalties =
-      __atomic_load_n(&exhibition_settings_penalties, __ATOMIC_ACQUIRE) != 0;
+      story_knockout || __atomic_load_n(&exhibition_settings_penalties,
+                                       __ATOMIC_ACQUIRE) != 0;
   switch (surface) {
     case MATCH_RESULT_SURFACE_HALF_STATS:
       actions[0] = MATCH_RESULT_ACTION_NEXT;
@@ -17495,15 +17650,16 @@ static uint32_t match_result_action_list(uint32_t surface, uint32_t *actions) {
     case MATCH_RESULT_SURFACE_FULL_STATS:
       actions[0] = MATCH_RESULT_ACTION_NEXT;
       return 1;
-    case MATCH_RESULT_SURFACE_FULL_MENU:
-      if (final_result) {
+    case MATCH_RESULT_SURFACE_FULL_MENU: {
+      const uint32_t phase = match_result_current_phase();
+      if (final_result && !(story_knockout && phase == MATCH_PHASE_PREV_PKMATCH)) {
         return match_result_finished_actions(actions);
       }
       // The phase the match has already advanced into names the continuation
       // outright, so extra time and penalties never have to be inferred from
       // the exhibition settings plus a draw. END means the match is over
       // whatever those settings say.
-      switch (match_result_current_phase()) {
+      switch (phase) {
         case MATCH_PHASE_EX_TIME:
           // Only a segment that is still to be played can be prepared for.
           actions[0] = MATCH_RESULT_ACTION_GAME_PLAN;
@@ -17532,6 +17688,7 @@ static uint32_t match_result_action_list(uint32_t surface, uint32_t *actions) {
         return 2;
       }
       return match_result_finished_actions(actions);
+    }
     default:
       return 0;
   }
@@ -17613,6 +17770,13 @@ static void match_result_prepare_skin(void *window) {
 }
 
 static int match_result_competition_finished(void) {
+#if PES_MINI_SOCCER_EXPERIMENT
+  if (mini_story_knockout_active()) {
+    const uint32_t phase = match_result_current_phase();
+    if (phase == MATCH_PHASE_PREV_PKMATCH || phase == MATCH_PHASE_PKMATCH)
+      return 0;
+  }
+#endif
   return (competition_frontend_mini_match_active() ||
 #if PES_MINI_SOCCER_EXPERIMENT
           mini_story_lab_active() || competition_frontend_story_active() ||
@@ -17735,6 +17899,10 @@ static void match_result_record_competition_score(void) {
     if (competition_frontend_mini_match_active())
       competition_frontend_mini_match_result(
           exhibition_home_team_id, exhibition_away_team_id, home_goals, away_goals);
+#if PES_MINI_SOCCER_EXPERIMENT
+    mini_story_match_result(home_goals, away_goals,
+        __atomic_load_n(&pause_stats_seen, __ATOMIC_ACQUIRE));
+#endif
 #ifdef DEBUG_LOG
     if (competition_frontend_cup_match_active()) {
       const CupTournament *cup = competition_frontend_cup_tournament();
@@ -17874,6 +18042,10 @@ static void match_result_process_controller_input(void *window) {
                    __ATOMIC_RELEASE);
   if (chosen == MATCH_RESULT_ACTION_OVERTIME)
     match_result_extra_time_started = 1;
+#if PES_MINI_SOCCER_EXPERIMENT
+  if (chosen == MATCH_RESULT_ACTION_PENALTIES && mini_story_knockout_active())
+    scene_runtime_note("mini story", "advancing tied cup match to native penalty shootout");
+#endif
   const uint32_t page = __atomic_load_n(&match_result_page, __ATOMIC_ACQUIRE);
   if (chosen != MATCH_RESULT_ACTION_BACK_TO_MENU &&
       page != MATCH_RESULT_PAGE_FINAL) {
@@ -18074,6 +18246,9 @@ static void match_postmatch_process_input(void *window) {
   const int confirmed_exit = modal==1;
   const uint32_t page = __atomic_load_n(&match_postmatch_custom_page,
                                          __ATOMIC_ACQUIRE);
+  if (pes_controller_story_gameplan_locked() && page != MATCH_POSTMATCH_PAGE_ROOT &&
+      action != PES_PAUSE_INPUT_BACK)
+    return;
   if (page == MATCH_POSTMATCH_PAGE_ROOT) {
     uint32_t focus = __atomic_load_n(&match_postmatch_custom_focus,
                                      __ATOMIC_ACQUIRE) & 1u;
@@ -18215,6 +18390,24 @@ static void pes_match_result_update(void *window) {
   }
 }
 
+static int match_pause_resume_play(void *window) {
+  void (*back)(void *) = match_pause_pad_event_back;
+#if PES_MINI_SOCCER_EXPERIMENT
+  // The stock touch footer enters MatchPause::ExecEventReturn directly.
+  // Generic PadEventBack can ignore the request in a spectator fixture.
+  if (mini_story_lab_active() && match_story_pause_exec_return) {
+    back = match_story_pause_exec_return;
+    scene_runtime_note("mini story", "Pause resumed through native Return footer");
+  }
+#endif
+  if (!back) return 0;
+  __atomic_store_n(&pause_resume_transition_tick, armGetSystemTick(), __ATOMIC_RELEASE);
+  __atomic_store_n(&pause_open_cover_tick, 0, __ATOMIC_RELEASE);
+  __atomic_store_n(&pause_editor_transition_tick, 0, __ATOMIC_RELEASE);
+  back(window);
+  return 1;
+}
+
 uintptr_t pes_match_pause_update_entry(void *window, uint32_t pad_status) {
   static unsigned int trace_calls;
   if (++trace_calls <= 4 || trace_calls % 300 == 0)
@@ -18295,11 +18488,7 @@ uintptr_t pes_match_pause_update_entry(void *window, uint32_t pad_status) {
       else if (action == PES_PAUSE_INPUT_RIGHT || action == PES_PAUSE_INPUT_DOWN)
         focus = (focus + 1u) % 4u;
       __atomic_store_n(&match_pause_custom_focus, focus, __ATOMIC_RELEASE);
-      if (action == PES_PAUSE_INPUT_BACK && match_pause_pad_event_back) {
-        __atomic_store_n(&pause_resume_transition_tick, armGetSystemTick(), __ATOMIC_RELEASE);
-        __atomic_store_n(&pause_open_cover_tick, 0, __ATOMIC_RELEASE);
-        __atomic_store_n(&pause_editor_transition_tick, 0, __ATOMIC_RELEASE);
-        match_pause_pad_event_back(window);
+      if (action == PES_PAUSE_INPUT_BACK && match_pause_resume_play(window)) {
         return match_pause_update_resume;
       }
       if (action == PES_PAUSE_INPUT_DECIDE && focus == 3u) {
@@ -18349,12 +18538,8 @@ uintptr_t pes_match_pause_update_entry(void *window, uint32_t pad_status) {
         __atomic_store_n(&pause_editor_transition_tick, 0, __ATOMIC_RELEASE);
       }
     }
-    if (__atomic_exchange_n(&match_pause_back_requested, 0,
-                            __ATOMIC_ACQ_REL) &&
-        match_pause_pad_event_back) {
-      __atomic_store_n(&pause_resume_transition_tick, armGetSystemTick(), __ATOMIC_RELEASE);
-      match_pause_pad_event_back(window);
-    }
+    if (__atomic_exchange_n(&match_pause_back_requested, 0, __ATOMIC_ACQ_REL))
+      match_pause_resume_play(window);
   }
   return match_pause_update_resume;
 }
@@ -18654,9 +18839,6 @@ uintptr_t cobra_pad_apply_input(void *pad_ptr) {
   const uint32_t menu_confirm = __atomic_exchange_n(
       &main_menu_confirm_pending, 0, __ATOMIC_ACQ_REL);
   if (menu_confirm && pes_main_menu_controller_active() &&
-#if PES_MINI_SOCCER_EXPERIMENT
-      pes_story_model_state() == PES_STORY_MODEL_OFF &&
-#endif
       !pes_controller_start_prompt(NULL, NULL)) {
     /* Controller A is also delivered through the mobile/menu tap bridge.
      * Once the modular frontend owns the screen, the pending value still
@@ -19175,7 +19357,7 @@ extern void ue4_object_initializer_resize_hook(void);
 #include "mini_soccer_players.inc"
 #include "mini_soccer_footballer.inc"
 #include "mini_soccer_story_native.inc"
-#include "mini_soccer_story_model.inc"
+#include "mini_soccer_story_profile.inc"
 #include "mini_soccer_setpieces.inc"
 #include "mini_soccer_fence.inc"
 #endif
@@ -19312,6 +19494,22 @@ static int match_gauge_project_to_overlay(float *x, float *y,
   *y *= (float)screen_height / projection_h;
   return isfinite(*x) && isfinite(*y);
 }
+
+#if PES_MINI_SOCCER_EXPERIMENT
+static uint32_t pes_story_cursor_name_get_disp(void *model, uint32_t index) {
+  if (index == 0u && pes_controller_story_spectating()) {
+    // Hide the HOME controller's name model before drawing. Returning no
+    // position alone leaves the visible model at its fallback screen anchor.
+    uint8_t *info = NULL;
+    memcpy(&info, (const uint8_t *)model + 0x18u, sizeof(info));
+    if (info) info[0x1a32u] = 0u;
+    __atomic_store_n(&match_stamina_anchor_seen_tick[0], 0, __ATOMIC_RELEASE);
+    match_stamina_publish_from_model(model, index);
+    return 0u;
+  }
+  return match_story_cursor_name_disp_original(model, index);
+}
+#endif
 
 static uint32_t pes_match_cursor_name_get_position(
     void *model, uint32_t index, Match2DVector3 *position) {
@@ -19498,7 +19696,9 @@ void install_ue4_hooks(so_module *module) {
   mini_soccer_players_install(module);
   mini_soccer_footballer_install(module);
   mini_story_lab_install(module);
-  mini_story_model_install(module);
+  if (mini_story_profile_install(module)) {
+    competition_frontend_story_set_ready(competition_frontend_story_bench_test_available());
+  }
   if (stadium_canary_installed)
     mini_soccer_pitch_install(module);
   else
@@ -20215,6 +20415,17 @@ void install_ue4_hooks(so_module *module) {
       (void *)so_find_addr_rx(module, player_move_symbol);
   *cursor_position_slot =
       (uintptr_t)&pes_match_cursor_name_get_position;
+#if PES_MINI_SOCCER_EXPERIMENT
+  if (mini_story_lab_guard(module, 0x7cb0094u, 296u, 0xc27bda6bu)) {
+    const uintptr_t disp_runtime = (uintptr_t)module->load_virtbase + 0x7cb0094u;
+    uintptr_t *disp_slot = find_vtable_method_slot(
+        module, "_ZTVN7match2D6Screen15ModelCursorNameE", disp_runtime, 24u);
+    if (disp_slot) {
+      match_story_cursor_name_disp_original = (void *)disp_runtime;
+      *disp_slot = (uintptr_t)&pes_story_cursor_name_get_disp;
+    }
+  }
+#endif
   debugPrintf("UE4 input: dynamic gauge cursor anchor=%p/%p project=%p\n",
               (void *)cursor_position_runtime,
               (void *)cursor_position_slot,
@@ -21292,6 +21503,11 @@ void install_ue4_hooks(so_module *module) {
   match_pause_update_resume = pause_update_runtime + 0x10;
   match_pause_pad_event_back =
       (void *)so_find_addr_rx(module, "_ZN4menu10MatchPause12PadEventBackEv");
+#if PES_MINI_SOCCER_EXPERIMENT
+  if (mini_story_lab_guard(module, 0x7cc5808u, 164u, 0x3e727ed9u) &&
+      mini_story_lab_guard(module, 0x7cc57f4u, 20u, 0x8152593bu))
+    match_story_pause_exec_return = (void *)((uintptr_t)module->load_virtbase + 0x7cc5808u);
+#endif
   match_pause_choice_touch = (void *)so_find_addr_rx(module,
       "_ZN4menu22MatchTouchIconMenuBase13PadEventTouchERKN10menusystem14TouchEventInfoE");
   // Keep the native full-screen Pause frontend, but omit the three mobile

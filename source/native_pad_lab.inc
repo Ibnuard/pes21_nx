@@ -1426,8 +1426,15 @@ static int native_lab_bind_input(const void *input,
   const uint32_t expected_pad = player < 11 ? 0u : 1u;
   if (expected_pad == 1 && !pes_controller_native_pad_lab_two_player())
     return 0;
-  const int32_t stored_pad = (int32_t)expected_pad;
-  memcpy((char *)cursor + 16, &stored_pad, sizeof(stored_pad));
+#if PES_MINI_SOCCER_EXPERIMENT && !defined(NATIVE_PAD_LAB_HOST_TEST)
+  if (mini_story_lab_active()) {
+    if (!mini_story_lab_accepts_pad(cursor, player)) return 0;
+  } else
+#endif
+  {
+    const int32_t stored_pad = (int32_t)expected_pad;
+    memcpy((char *)cursor + 16, &stored_pad, sizeof(stored_pad));
+  }
   binding->pad = expected_pad;
   const uintptr_t target = __atomic_load_n(
       &native_lab_input_units[expected_pad], __ATOMIC_ACQUIRE);

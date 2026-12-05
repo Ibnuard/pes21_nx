@@ -117,12 +117,15 @@ not a complete PC AI replacement.
 The Mini Soccer tile opens three submodes: Exhibition, Competition and Become
 Footballer. Exhibition offers the [Number of Player popup](docs/MINI_SOCCER_PLAYER_COUNT_V133.md)
 for one or two local players. [Competition](docs/MINI_SOCCER_COMPETITION_V136.md)
-draws nine different opponents for a ten-club table. [Become Footballer](docs/MINI_SOCCER_FOOTBALLER_V136.md) uses
-one selected club, a random outfield player, native fixed-player control and
-the native Player camera; the remaining actors use native COM control.
-Competition autosaves the season. On the Become Footballer tile, X opens the
-[Story Preview](docs/MINI_SOCCER_STORY_V142.md) and Y opens the optional
-native bench test. A opens the experimental single match.
+draws nine different opponents for a ten-club table and autosaves the season.
+[Become Footballer](docs/MINI_SOCCER_STORY_V142.md) offers New Game and
+Continue with three career slots. With the local StoryPreview model installed,
+the original PES player appears as soon as Create Player opens. It updates
+as you change face, hair, height and weight. Play Match starts the scheduled
+Mini Soccer fixture with fixed-player
+controls and the native Player camera when the character is on the pitch.
+On the Become Footballer tile, X opens the Story demo and Y opens the optional
+native bench test.
 The [v135 admission fix](docs/MINI_SOCCER_ADMISSION_V135.md) composes the shared
 weather/fixture hook and opens native Change Grip/Order on each P2 entry.
 The [v134 court audio](docs/MINI_SOCCER_COURT_AUDIO_V134.md) adds sparse generated

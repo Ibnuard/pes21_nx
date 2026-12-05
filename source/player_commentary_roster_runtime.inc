@@ -379,6 +379,11 @@ static int player_commentary_roster_play_gate(void) {
     player_commentary_roster_invalidate();
     return 0;
   }
+#if PES_MINI_SOCCER_EXPERIMENT
+  /* Story uses a temporary storage key. A selected-roster name bank would
+   * attribute recorded commentary to the club player who owns that key. */
+  if (competition_frontend_story_active()) return 1;
+#endif
   if(fallback)return fallback==1u;
   if (!captured) {
     char note[160];

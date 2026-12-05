@@ -652,3 +652,25 @@ Human. The previous EF10 gesture bank and authored positioning remain intact.
 These are candidate corrections, not a hardware-confirmed blinking fix or a
 full EF10 AI port. See `NATIVE_WEATHER_SCOREBOARDS.md` for the matching weather
 field update and the probe-off/probe-on validation boundary.
+
+## PES STADIUM v160
+
+PES STADIUM is available in the ordinary Stadium settings when
+`PesMobile-PesStadium-Android_ETC1_P.pak` is installed. It keeps the native
+bowl, pitch mesh and placements. Its day, night and low-detail pitch
+materials, apron and billboard atlas come from the owned base game.
+The stock material profile opts out of the custom grass palette, mowing,
+grain, sheen, and rain/snow pitch shading. The High Day roof proxy and
+shadow budget use the same configuration as KONAMI STADIUM.
+
+The separate PAK uses the `bg_lighting_PES` namespace. Its cooked export
+and bulk data are copied unchanged, with only UE package names and their
+hashes changed in the headers. An ordinary fixture can switch between the
+two material sets without replacing the native pitch mesh. Mini Soccer
+continues to select Mini Arena.
+
+Prepare the PAK locally from the legally supplied base PAK.
+
+```powershell
+python tools/build_pes_stadium_stock.py <base-pak> <local-output-directory>
+```
