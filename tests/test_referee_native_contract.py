@@ -80,8 +80,7 @@ class RefereeNativeContractTests(unittest.TestCase):
             with self.subTest(binding=name):
                 self.assertIn(name, self.symbols)
         for label, symbol in (('warp', WARP), ('render', RENDER),
-                              ('queue_player', QUEUE), ('load_player', LOAD),
-                              ('quality', QUALITY)):
+                              ('queue_player', QUEUE), ('load_player', LOAD)):
             with self.subTest(plt=label):
                 match = re.search(r'const uintptr_t ' + label +
                                   r'_plt\s*=\s*\(uintptr_t\)module->load_base\s*\+\s*(0x[0-9a-f]+)', source)

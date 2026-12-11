@@ -10,7 +10,7 @@ Each main-menu focus has its own portrait, backdrop and white panel position.
 Match, Modes, Mini Soccer, League, Cup and Become Footballer reuse the compact
 layout with their own headings, panel positions and option icons. The blue
 accent follows the lower edge while both panel edges retain their angles.
-The monochrome menu icons use the authored eleven-sprite atlas. Each mode has one short description
+The eleven main-menu symbols share their solid silhouettes with the Exhibition hub, career menus, competitions and Game Plan. Stadium, Kits, Kick Off, Game Plan and Settings use a stadium bowl, shirt, whistle, tactics board and gear. Focused cards use white ink and light cards use navy. Each mode has one short description
 in plain language. The renderer uses
 the same 260 ms pose weights for portrait motion, backdrop crossfade and panel movement, so
 fast input can start a new transition from the current pose. The visible
@@ -51,6 +51,14 @@ elliptical loop. A zoomed UV crop stays inside the focus strip's pixel gutters;
 both the vertex UVs and rounded-mask UVs move together. Border, icon and title
 geometry remain stationary, and inactive cards do not animate. This reuses the
 existing texture and draw call, rather than decoding video or adding surfaces.
+
+Settings, General Settings, the pause settings pages, Stadium, Kits and
+Credits use the compact single-line banner. The regular team selector also
+uses one line. Mini Soccer keeps the mode name during team selection, and
+match and competition hubs retain fixture or competition context. Resolution
+changes show the selected dimensions and restart requirement below the list.
+Pause General Settings scrolls to four native volume controls. Story shows
+LOCKED on its gameplay rows and exposes arrows on editable audio rows.
 
 The v3 base removes the baked red/blue corner bands. Four flat vector bands
 now move independently, morphing with the portrait transition and drifting

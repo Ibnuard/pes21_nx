@@ -55,6 +55,25 @@ int main(void){
 ''' + body + '\nreturn 0;\n}\n')
 
 
+def test_saved_music_edit_updates_custom_gain_while_native_music_is_muted(tmp_path):
+    run_adapter(tmp_path, r'''
+ ready=1;custom_playlist_native_tick(1,1000);
+ assert(audible && muted && fabsf(gain-.4f)<.0001f);
+ unsigned before_mutes=mute_calls;
+ custom_playlist_native_volume_changed(.25f);
+ custom_playlist_native_tick(1,1100);
+ assert(fabsf(gain-.2f)<.0001f && muted && mute_calls==before_mutes);
+ custom_playlist_native_volume_changed(0.f);
+ custom_playlist_native_tick(1,1200);
+ assert(gain==0.f && muted && mute_calls==before_mutes);
+ custom_playlist_native_volume_changed(.75f);
+ custom_playlist_native_tick(1,1300);
+ assert(fabsf(gain-.6f)<.0001f && muted && mute_calls==before_mutes);
+ custom_playlist_native_tick(0,1400);
+ assert(!muted && !audible);
+''')
+
+
 def test_steady_playback_is_bounded_even_with_many_pad_callbacks(tmp_path):
     run_adapter(tmp_path, r'''
  ready=1;custom_playlist_native_tick(1,1000);

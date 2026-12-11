@@ -55,17 +55,23 @@ static inline int nx_asset_name(const char *path, char out[NX_ASSET_NAME_BYTES])
   return 1;
 }
 
-/* Binary-search the fixed-width index directly. No global mutable file cursor,
- * index allocation, extraction, or whole-archive decompression is needed. */
-static inline void *nx_asset_read_archive(const char *archive, const char *path,
-                                         size_t max_bytes, size_t *size) {
+typedef struct {
+  FILE *file;
+  long offset;
+  size_t size;
+  uint64_t digest;
+} NxAssetFile;
+
+/* Each caller owns its cursor. Large banks can read a checked range, then
+ * validate individual compressed records without loading the whole member. */
+static inline NxAssetFile nx_asset_open_member(const char *archive, const char *path,
+                                               size_t max_bytes) {
+  NxAssetFile member = {0};
   char key[NX_ASSET_NAME_BYTES];
-  if (size) *size = 0;
-  if (!size || !max_bytes || !nx_asset_name(path, key)) return NULL;
+  if (!max_bytes || !nx_asset_name(path, key)) return member;
   FILE *f = fopen(archive, "rb");
-  if (!f) return NULL;
+  if (!f) return member;
   unsigned char header[32], entry[NX_ASSET_ENTRY_BYTES];
-  unsigned char *bytes = NULL;
   if (fseek(f, 0, SEEK_END)) goto done;
   const long length = ftell(f);
   if (length < 32 || fseek(f, 0, SEEK_SET) ||
@@ -95,18 +101,52 @@ static inline void *nx_asset_read_archive(const char *archive, const char *path,
           !bytes_count || bytes_count > max_bytes ||
           bytes_count > (uint64_t)length - offset || offset > LONG_MAX)
         goto done;
-      bytes = malloc((size_t)bytes_count);
-      if (!bytes || fseek(f, (long)offset, SEEK_SET) ||
-          fread(bytes, 1, (size_t)bytes_count, f) != bytes_count ||
-          nx_asset_hash(bytes, (size_t)bytes_count) != nx_asset_u64(entry + 144)) {
-        free(bytes);
-        bytes = NULL;
-      } else *size = (size_t)bytes_count;
-      break;
+      return (NxAssetFile){f, (long)offset, (size_t)bytes_count,
+                           nx_asset_u64(entry + 144)};
     }
   }
 done:
   fclose(f);
+  return member;
+}
+
+static inline int nx_asset_read_range(const NxAssetFile *member, size_t offset,
+                                      void *data, size_t size) {
+  return member->file && offset <= member->size && size <= member->size - offset &&
+      offset <= (size_t)(LONG_MAX - member->offset) &&
+      !fseek(member->file, member->offset + (long)offset, SEEK_SET) &&
+      fread(data, 1, size, member->file) == size;
+}
+
+static inline NxAssetFile nx_asset_open_production(const char *path, size_t max_bytes) {
+  char key[NX_ASSET_NAME_BYTES];
+  if (!max_bytes || !nx_asset_name(path, key)) return (NxAssetFile){0};
+  NxAssetFile member = nx_asset_open_member(NX_ASSET_ARCHIVE, key, max_bytes);
+  if (member.file) return member;
+  FILE *file = fopen(path, "rb");
+  if (!file) return member;
+  const long length = fseek(file, 0, SEEK_END) ? -1 : ftell(file);
+  if (length > 0 && (uint64_t)length <= max_bytes)
+    return (NxAssetFile){file, 0, (size_t)length, 0};
+  fclose(file);
+  return member;
+}
+
+static inline void *nx_asset_read_archive(const char *archive, const char *path,
+                                         size_t max_bytes, size_t *size) {
+  if (!size) return NULL;
+  *size = 0;
+  const NxAssetFile member = nx_asset_open_member(archive, path, max_bytes);
+  if (!member.file) return NULL;
+  void *bytes = malloc(member.size);
+  if (!bytes || !nx_asset_read_range(&member, 0, bytes, member.size) ||
+      nx_asset_hash(bytes, member.size) != member.digest) {
+    free(bytes);
+    bytes = NULL;
+  } else {
+    *size = member.size;
+  }
+  fclose(member.file);
   return bytes;
 }
 

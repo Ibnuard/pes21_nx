@@ -13,6 +13,15 @@ static uint32_t playlist_native_input_notices;
 static uint64_t playlist_native_next_check, playlist_native_empty_since;
 static float playlist_native_gain;
 
+static inline void custom_playlist_native_volume_changed(float volume) {
+  if (!playlist_native_owned || !playlist_native_volume) return;
+  float gain = playlist_native_previous_mute ? 0.f :
+      volume * playlist_native_volume("DefVol_Menu_Music");
+  if (!isfinite(gain) || gain < 0.f) gain = 0.f;
+  if (gain > 1.f) gain = 1.f;
+  playlist_native_gain = gain;
+}
+
 static int custom_playlist_native_available(void) {
   return playlist_native_acf_registered && playlist_native_mute &&
       playlist_native_is_muted && playlist_native_volume;

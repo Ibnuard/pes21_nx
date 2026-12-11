@@ -22,5 +22,10 @@ def test_renderer_at_720p_1080p_and_short_lists(tmp_path):
 def test_public_sprite_payload_is_the_editable_artwork():
     assert (ROOT/'data/gameplan_icons_v1.bin').read_bytes() == (ROOT/'art/gameplan/icons-v1.png').read_bytes()
     with Image.open(ROOT/'data/gameplan_icons_v1.bin') as image:
-        assert image.size == (1254, 1254) and image.mode == 'RGBA'
+        catalog = json.loads((ROOT/'art/gameplan/icons-v1.json').read_text())
+        assert len(catalog['sprites']) == 16 and image.size == (4*catalog['canvas_size'],)*2
+        assert image.mode == 'RGBA'
+        for entry in catalog['sprites']:
+            alpha = image.getchannel('A').crop(entry['bounds'])
+            assert alpha.getbbox() and alpha.getextrema() == (0, 255)
         assert image.getchannel('A').getextrema() == (0, 255)

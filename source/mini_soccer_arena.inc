@@ -34,14 +34,14 @@ static int mini_arena_metadata_valid(const unsigned char data[68]) {
 static void mini_soccer_arena_install(void) {
   mini_soccer_set_capability(MINI_SOCCER_CAP_ARENA, 0);
   if (!stadium_canary_installed || !mini_pitch_installed) return;
-  unsigned char data[68], hash[32], buffer[16384];
-  FILE *file = fopen("MiniSoccer/arena.bin", "rb");
-  if (!file) return;
-  int valid = fread(data, 1, sizeof(data), file) == sizeof(data);
-  valid = valid && fgetc(file) == EOF && !ferror(file);
-  if (fclose(file) != 0) valid = 0;
-  if (!valid || !mini_arena_metadata_valid(data)) return;
-  file = fopen(mini_arena_entry.package, "rb");
+  unsigned char expected_hash[32], hash[32], buffer[16384];
+  size_t size;
+  unsigned char *data = nx_asset_read_production("MiniSoccer/arena.bin", 68u, &size);
+  int valid = size == 68u && mini_arena_metadata_valid(data);
+  if (valid) memcpy(expected_hash, data + 36, sizeof(expected_hash));
+  free(data);
+  if (!valid) return;
+  FILE *file = fopen(mini_arena_entry.package, "rb");
   if (!file) return;
   Sha256Context context;
   sha256ContextCreate(&context);
@@ -55,7 +55,7 @@ static void mini_soccer_arena_install(void) {
   }
   if (fclose(file) != 0 || !total) valid=0;
   sha256ContextGetHash(&context, hash);
-  if (valid && !memcmp(hash, data+36, sizeof(hash))) {
+  if (valid && !memcmp(hash, expected_hash, sizeof(hash))) {
     mini_soccer_set_capability(MINI_SOCCER_CAP_ARENA, 1);
     scene_runtime_note("mini soccer arena", "Arena package and field dimensions verified");
   } else scene_runtime_note("mini soccer arena", "Arena package does not match this build");

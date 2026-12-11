@@ -19,7 +19,7 @@ sys.path.insert(0,str(ROOT/'tests'))
 from test_gameplan_editor import function, struct
 
 
-def main(output=None):
+def main(output=None, *, geometry_only=False):
     output=Path(output) if output else ROOT/'local-debug/master-league-v8/previews'
     output.mkdir(parents=True,exist_ok=True)
     overlay=(ROOT/'source/overlay.c').read_text(encoding='utf-8')
@@ -224,6 +224,8 @@ int main(void) {
         for generated in Path(temp).glob('*.json'):
             shutil.copy2(generated,output/generated.name)
         shutil.copy2(Path(temp)/'font.pgm',output/'font.pgm')
+    if geometry_only:
+        return
     font=Image.open(output/'font.pgm').convert('L')
     textures={4:Image.open(ROOT/'art/master-league/manager-office-v1.png').convert('RGBA'),
               5:Image.open(ROOT/'art/master-league/pearl-football-v2.png').convert('RGBA'),
@@ -264,7 +266,10 @@ int main(void) {
                     texture=textures[draw['texture']]
                     box=(v[2]*texture.width,v[3]*texture.height,v[18]*texture.width,v[19]*texture.height)
                     tile=texture.transform((w,h),Image.Transform.EXTENT,box,resample=Image.Resampling.BILINEAR)
-                    tile.putalpha(tile.getchannel('A').point(lambda a: round(a*color[3]/255)))
+                    alpha=tile.getchannel('A').point(lambda a: round(a*color[3]/255))
+                    if draw['kind']==4:
+                        tile=Image.new('RGBA',(w,h),color)
+                    tile.putalpha(alpha)
                     if draw['radius']>0:
                         mask=Image.new('L',(w*4,h*4));ImageDraw.Draw(mask).rounded_rectangle((0,0,w*4-1,h*4-1),radius=draw['radius']*4,fill=255)
                         tile.putalpha(ImageChops.multiply(tile.getchannel('A'),mask.resize((w,h),Image.Resampling.LANCZOS)))
@@ -275,4 +280,4 @@ int main(void) {
     print(output)
 
 if __name__=='__main__':
-    main(sys.argv[1] if len(sys.argv)>1 else None)
+    main(sys.argv[1] if len(sys.argv)>1 else None, geometry_only='--geometry-only' in sys.argv[2:])

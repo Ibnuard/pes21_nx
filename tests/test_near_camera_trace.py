@@ -134,9 +134,8 @@ int main(void) {
         self.run_c('#include "' + (ROOT / 'source/near_camera_trace.c').as_posix() +
                    '"\nint main(void) {return 0;}')
         imports = (ROOT / 'source/imports.c').read_text()
-        self.assertEqual(imports.count('  NX_NEAR_DRAW('), 6)
-        self.assertIn('#elif defined(NEAR_CAMERA_TRACE)\n'
-                      '  if (name && !strcmp(name, "glDrawArrays")', imports)
+        self.assertEqual(imports.count('  NX_NEAR_DRAW('), 4)
+        self.assertIn('CACHED_GL(glDrawArrays, glDrawArrays_diag)', imports)
         self.assertIn('nx_upload_presented(&gl_upload_budget,submitted_context,result && presented_current)', imports)
         # EGL destruction can be deferred until the context is released.
         # Budget retirement shares the context-lifetime cleanup; it must not
@@ -155,7 +154,7 @@ int main(void) {
     def test_dynamic_measurement_preserves_exact_driver_calls(self):
         imports = (ROOT / 'source/imports.c').read_text()
         wrappers = '\n'.join(function(imports, name) for name in (
-            'glDrawArrays_near', 'glDrawElements_near', 'glBufferData_near',
+            'glDrawArrays_diag', 'glDrawElements_diag', 'glBufferData_near',
             'glBufferSubData_near', 'glMapBufferRange_near', 'glUnmapBuffer_near'))
         self.run_c(r'''
 #include <assert.h>
@@ -165,6 +164,13 @@ typedef unsigned GLenum, GLuint, GLbitfield;
 typedef int GLint, GLsizei; typedef intptr_t GLintptr, GLsizeiptr;
 typedef unsigned char GLboolean;
 static unsigned calls, draws, uploads, mapped, total;
+typedef struct { int matched; } GLComposeExperiment;
+static GLComposeExperiment gl_diag_prepare_compose_experiment(GLsizei count) {
+  assert(count == 30 || count == 60); return (GLComposeExperiment){0};
+}
+static void gl_diag_finish_compose_experiment(const GLComposeExperiment *draw) {
+  assert(!draw->matched);
+}
 static void nx_near_map_result(int success) {assert(success);}
 static void nx_near_unmap_result(int success) {assert(success);}
 #define NX_NEAR_BEGIN() ((void)0)
@@ -178,7 +184,7 @@ static void *near_map_buffer_range_real(GLenum t,GLintptr o,GLsizeiptr n,GLbitfi
 static GLboolean near_unmap_buffer_real(GLenum t) {assert(t==1);++calls;return 1;}
 ''' + wrappers + r'''
 int main(void) {
- glDrawArrays_near(4,9,30); glDrawElements_near(4,60,2,(void *)16);
+ glDrawArrays_diag(4,9,30); glDrawElements_diag(4,60,2,(void *)16);
  glBufferData_near(1,40,(void *)3,7); glBufferSubData_near(1,8,20,(void *)3);
  assert(glMapBufferRange_near(1,8,20,15)==(void *)3); assert(glUnmapBuffer_near(1)==1);
  assert(calls==6&&draws==2&&total==90&&uploads==4&&mapped==2);

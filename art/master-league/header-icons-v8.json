@@ -1,265 +1,376 @@
 {
   "image": "header-icons-v8.png",
-  "width": 1254,
-  "height": 1254,
-  "notes": "All sprites use equal 288x288 transparent square sampling canvases, centred on the complete artwork bounds (within half a source pixel). Original generated artwork is unchanged. Render the entire square with no per-symbol offsets or rectangular fitting.",
+  "width": 480,
+  "height": 480,
+  "canvas_size": 96,
   "sprites": [
     {
       "id": 1,
       "name": "calendar",
       "bounds": [
-        28,
-        45,
-        316,
-        333
+        0,
+        0,
+        96,
+        96
       ],
       "artwork_bounds": [
-        63,
-        73,
-        282,
-        306
+        8,
+        7,
+        88,
+        90
       ]
     },
     {
       "id": 2,
       "name": "ranking",
       "bounds": [
-        333,
-        50,
-        621,
-        338
+        96,
+        0,
+        192,
+        96
       ],
       "artwork_bounds": [
-        360,
-        91,
-        594,
-        297
+        104,
+        10,
+        184,
+        86
       ]
     },
     {
       "id": 3,
       "name": "save",
       "bounds": [
-        639,
-        50,
-        927,
-        338
+        192,
+        0,
+        288,
+        96
       ],
       "artwork_bounds": [
-        672,
-        87,
-        895,
-        301
+        203,
+        10,
+        277,
+        87
       ]
     },
     {
       "id": 4,
       "name": "squad",
       "bounds": [
-        948,
-        55,
-        1236,
-        343
+        288,
+        0,
+        384,
+        96
       ],
       "artwork_bounds": [
-        958,
-        107,
-        1227,
-        291
+        295,
+        14,
+        377,
+        82
       ]
     },
     {
       "id": 5,
       "name": "tactics",
       "bounds": [
-        33,
-        339,
-        321,
-        627
+        384,
+        0,
+        480,
+        96
       ],
       "artwork_bounds": [
-        50,
-        383,
-        305,
-        584
+        389,
+        14,
+        475,
+        82
       ]
     },
     {
       "id": 6,
       "name": "transfer",
       "bounds": [
-        333,
-        342,
-        621,
-        630
+        0,
+        96,
+        96,
+        192
       ],
       "artwork_bounds": [
-        361,
-        390,
-        594,
-        583
+        8,
+        108,
+        88,
+        181
       ]
     },
     {
       "id": 7,
       "name": "contract",
       "bounds": [
-        649,
-        338,
-        937,
-        626
+        96,
+        96,
+        192,
+        192
       ],
       "artwork_bounds": [
-        684,
-        367,
-        902,
-        597
+        112,
+        105,
+        177,
+        182
       ]
     },
     {
       "id": 8,
       "name": "finance",
       "bounds": [
-        952,
-        337,
-        1240,
-        625
+        192,
+        96,
+        288,
+        192
       ],
       "artwork_bounds": [
-        985,
-        368,
-        1207,
-        594
+        198,
+        109,
+        281,
+        179
       ]
     },
     {
       "id": 9,
       "name": "trophy",
       "bounds": [
-        30,
-        630,
-        318,
-        918
+        288,
+        96,
+        384,
+        192
       ],
       "artwork_bounds": [
-        49,
-        654,
-        299,
-        895
+        293,
+        106,
+        379,
+        183
       ]
     },
     {
       "id": 10,
       "name": "international",
       "bounds": [
-        332,
-        631,
-        620,
-        919
+        384,
+        96,
+        480,
+        192
       ],
       "artwork_bounds": [
-        352,
-        652,
-        601,
-        899
+        392,
+        104,
+        472,
+        184
       ]
     },
     {
       "id": 11,
       "name": "manager",
       "bounds": [
-        635,
-        625,
-        923,
-        913
+        0,
+        192,
+        96,
+        288
       ],
       "artwork_bounds": [
-        652,
-        658,
-        906,
-        880
+        7,
+        208,
+        89,
+        273
       ]
     },
     {
       "id": 12,
       "name": "messages",
       "bounds": [
-        949,
-        625,
-        1237,
-        913
+        96,
+        192,
+        192,
+        288
       ],
       "artwork_bounds": [
-        972,
-        657,
-        1214,
-        882
+        101,
+        209,
+        187,
+        271
       ]
     },
     {
       "id": 13,
       "name": "news",
       "bounds": [
-        28,
-        920,
-        316,
-        1208
+        192,
+        192,
+        288,
+        288
       ],
       "artwork_bounds": [
-        49,
-        956,
-        296,
-        1173
+        208,
+        201,
+        273,
+        278
       ]
     },
     {
       "id": 14,
       "name": "settings",
       "bounds": [
-        337,
-        915,
-        625,
-        1203
+        288,
+        192,
+        384,
+        288
       ],
       "artwork_bounds": [
-        358,
-        938,
-        604,
-        1181
+        295,
+        199,
+        377,
+        281
       ]
     },
     {
       "id": 15,
       "name": "statistics",
       "bounds": [
-        636,
-        914,
-        924,
-        1202
+        384,
+        192,
+        480,
+        288
       ],
       "artwork_bounds": [
-        654,
-        953,
-        907,
-        1164
+        392,
+        204,
+        472,
+        275
       ]
     },
     {
       "id": 16,
       "name": "match",
       "bounds": [
-        946,
-        911,
-        1234,
-        1199
+        0,
+        288,
+        96,
+        384
       ],
       "artwork_bounds": [
-        960,
-        948,
-        1221,
-        1163
+        6,
+        298,
+        89,
+        373
+      ]
+    },
+    {
+      "id": 17,
+      "name": "stadium",
+      "bounds": [
+        96,
+        288,
+        192,
+        384
+      ],
+      "artwork_bounds": [
+        101,
+        299,
+        187,
+        373
+      ]
+    },
+    {
+      "id": 18,
+      "name": "kit",
+      "bounds": [
+        192,
+        288,
+        288,
+        384
+      ],
+      "artwork_bounds": [
+        198,
+        300,
+        283,
+        373
+      ]
+    },
+    {
+      "id": 19,
+      "name": "camera",
+      "bounds": [
+        288,
+        288,
+        384,
+        384
+      ],
+      "artwork_bounds": [
+        296,
+        304,
+        376,
+        369
+      ]
+    },
+    {
+      "id": 20,
+      "name": "home",
+      "bounds": [
+        384,
+        288,
+        480,
+        384
+      ],
+      "artwork_bounds": [
+        390,
+        298,
+        475,
+        374
+      ]
+    },
+    {
+      "id": 21,
+      "name": "training",
+      "bounds": [
+        0,
+        384,
+        96,
+        480
+      ],
+      "artwork_bounds": [
+        4,
+        404,
+        92,
+        460
+      ]
+    },
+    {
+      "id": 22,
+      "name": "upgrade",
+      "bounds": [
+        96,
+        384,
+        192,
+        480
+      ],
+      "artwork_bounds": [
+        103,
+        392,
+        185,
+        472
+      ]
+    },
+    {
+      "id": 23,
+      "name": "quests",
+      "bounds": [
+        192,
+        384,
+        288,
+        480
+      ],
+      "artwork_bounds": [
+        208,
+        391,
+        273,
+        474
       ]
     }
-  ],
-  "canvas_size": 288
+  ]
 }

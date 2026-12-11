@@ -35,7 +35,7 @@ int main(void) {
   pause_camera_stadium_v2=1;settings[0]=12;
   assert(pes_controller_pause_settings_count()==1);
   for(unsigned i=1;i<=3;++i)assert(!pause_settings_camera_field(i,NULL));
-  pause_settings_page=1;assert(pes_controller_pause_settings_count()==7);
+  pause_settings_page=1;assert(pes_controller_pause_settings_count()==10);
 }
 ''')
 

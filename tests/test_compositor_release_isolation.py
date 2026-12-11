@@ -37,7 +37,7 @@ typedef int GLint, GLsizei;
 #define GL_NEAREST 110
 static struct {
     GLuint framebuffer, scene_texture, scene_framebuffer, texture2d[8], sampler[8];
-    unsigned scene_compose_pending, scene_compose_count, active_texture;
+    unsigned scene_compose_pending, scene_compose_count, active_texture, completed_scene_next;
     GLint viewport[4];
     struct { GLuint texture, framebuffer; GLint width,height; } completed_scene[8];
 } g_mc[1];

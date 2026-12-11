@@ -1,7 +1,7 @@
 {
-  "generation_mode": "Built-in image_gen; original raster assets generated for FootballNX League",
+  "generation_mode": "FootballNX League background artwork and procedural menu symbols",
   "palette": "White, blue and restrained red accents; flat 2D sports graphics",
-  "note": "Generated with built-in image_gen. Final recolor prompts follow the project's white-blue-red palette. Shared action sprites are rendered at 20 percent opacity as partially clipped bottom-right background patterns in both Cup and League.",
+  "note": "Scene illustrations follow the original art prompts. Cup and League share the menu pictograms at 20 percent opacity in the bottom right of action cards.",
   "assets": [
     {
       "source": "league_news_v1.png",
@@ -38,14 +38,13 @@
       "source": "../competition/actions-v1.png",
       "runtime": "../../data/competition_actions_v1.bin",
       "size": [
-        1295,
-        1215
+        256,
+        256
       ],
       "transparent": true,
-      "prompt": "Use case: stylized-concept. Production bitmap SPRITE ATLAS for a football game League UI. EXACTLY FOUR crisp FLAT 2D illustrated symbols on a precise 2x2 equal square grid, each centered within its own quadrant with 18 percent transparent padding on every edge. Top left: three overlapping football jersey shirts representing TEAMS. Top right: three simple league podium bars with a tiny five-point star above the tallest central bar representing STANDINGS, no digits. Bottom left: a simple cog with a small football center representing MATCH SETTINGS. Bottom right: a classic simple square save disk with a down-arrow inset representing SAVE. One unified MODERN FLAT CARTOON sports-game UI visual language, clean thick dark navy outlines, rounded corners, confident geometric silhouettes, emerald teal and pearl white solid color fills, one restrained darker offset flat shadow per shape. Must read beautifully at 64 pixels. Two-dimensional vector-like artwork delivered as raster, no gradients, no realistic lighting, no 3D, no bevels, no metal or glass, no textures, no perspective, no ground shadows. Actual transparent alpha background outside all symbols; transparent grid gutters and cell edges; no checkerboard, text, labels, numerals, brand, watermark or UI panels.",
-      "recolor_prompt": "Edit only the palette of this flat 2D four-symbol sprite atlas. Preserve the exact four shapes, their positions, scale, spacing, navy outlines, white areas, clean flat cartoon style and transparent alpha background. Change all green/emerald/teal fills into medium royal blue and light blue. Add only small tasteful red accent details on one stripe or inset per symbol. The theme is WHITE, BLUE, RED; absolutely no green. Keep fully transparent areas transparent. No new objects, no text, no 3D, no extra shadows. This is a recolor of the same atlas for consistent football game menu ornament sprites.",
       "render_opacity": 0.2,
-      "rendering": "Enlarged bottom-right pattern, partially outside the card and clipped inside its rounded body; drawn beneath text and buttons."
+      "rendering": "Enlarged bottom-right pattern, partially outside the card and clipped inside its rounded body; drawn beneath text and buttons.",
+      "generator": "art/frontdoor/build_menu_icons.py"
     }
   ]
 }

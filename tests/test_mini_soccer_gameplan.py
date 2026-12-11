@@ -186,10 +186,12 @@ static uint32_t mock_order(void *squad,const void *id) { return ((const uint8_t*
 static uint32_t mock_starting(void *squad,const void *id) { return mock_order(squad,id)<11u; }
 static TmpdbMatchPlanSettingsValue mock_settings(void *squad) { return ((const MockSquad*)squad)->settings; }
 static void *prematch_gameplan_resolve_squad(uint32_t side) { return &mock_squads[side]; }
+static uint32_t (*match_player_id_without_data_flag)(uint32_t);
 static uint32_t prematch_gameplan_portrait_id(void *player,const void *id) { return 0; }
 static uint32_t exhibition_player_overall(void *player,const uint32_t *role,uint32_t mode) { return 60; }
 '''
     support += "\n" + "\n".join(editor.function(hooks, name) for name in (
+        "match_player_data_id", "match_tmpdb_player_raw_data_id",
         "prematch_gameplan_sort_players", "prematch_gameplan_stabilize_pitch_layout",
         "prematch_gameplan_team_spirit", "prematch_gameplan_refresh_side"))
     source = source.replace(editor.function(source, "prematch_gameplan_refresh_side"), support)

@@ -4,7 +4,7 @@
 #include "mini_soccer_story.h"
 #include <stddef.h>
 #include <stdint.h>
-#include <stdio.h>
+#include "runtime_assets.h"
 
 enum {
   MINI_PREVIEW_SIZE = 320,
@@ -12,6 +12,8 @@ enum {
   MINI_PREVIEW_PART_LIMIT = 2 * MINI_STORY_APPEARANCE_LIMIT + 1
 };
 
+#define MINI_PREVIEW_MESH_PATH "StoryPreview/player.mesh"
+#define MINI_PREVIEW_MESH_LIMIT (96u * 1024u * 1024u)
 typedef enum { MINI_PREVIEW_FULL_BODY, MINI_PREVIEW_UPPER_BODY } MiniPreviewFraming;
 
 typedef struct {
@@ -30,13 +32,14 @@ typedef struct {
 } MiniPreviewPart;
 
 typedef struct {
-  FILE *file;
+  NxAssetFile bank;
   uint32_t faces, hairstyles;
   MiniPreviewAsset assets[MINI_PREVIEW_PART_LIMIT];
   MiniPreviewPart parts[4];
 } MiniPlayerPreview;
 
 int mini_player_preview_load(MiniPlayerPreview *model, const char *path);
+int mini_player_preview_select_face(MiniPlayerPreview *model, unsigned face);
 void mini_player_preview_free(MiniPlayerPreview *model);
 void mini_player_preview_render(MiniPlayerPreview *model, const MiniStoryPlayer *profile,
     MiniPreviewFraming framing, uint8_t *rgba, float *depth);

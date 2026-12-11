@@ -395,16 +395,16 @@ static void fd_mini_story(MasterLeagueRender *ui,const FrontdoorView *v,GLfloat 
         fd_center_text(ui,levels[s->difficulty],.573f,y+.238f,.178f,.024f,-2,verts,quads);
     }
     else {
-      ml_ui_header_icon(ui,ML_HEADER_TROPHY,.625f,y+.107f,.109f,verts,quads);
+      ml_ui_header_icon_ink(ui,ML_HEADER_TROPHY,.625f,y+.107f,.109f,-2,verts,quads);
       fd_center_text(ui,s->champion==s->club ? "WEEKLY CHAMPION" : "WEEK COMPLETE",
           .389f,y+.281f,.549f,.043f,-2,verts,quads);
     }
     const char *actions[]={"TOURNAMENT",s->training_done ? "TRAINED" : "TRAINING","UPGRADE","QUESTS"};
-    const uint32_t icons[]={ML_HEADER_TROPHY,ML_HEADER_SQUAD,ML_HEADER_FINANCE,ML_HEADER_TACTICS};
+    const uint32_t icons[]={ML_HEADER_TROPHY,ML_HEADER_TRAINING,ML_HEADER_UPGRADE,ML_HEADER_QUESTS};
     for(unsigned i=0u;i<4u;++i) {
       const float x=.366f+i*.150f;
       fd_card(ui,x,y+.404f,.145f,.238f,s->focus==i,0,verts,quads);
-      ml_ui_header_icon(ui,icons[i],x+.046f,y+.450f,.075f,verts,quads);
+      ml_ui_header_icon_ink(ui,icons[i],x+.046f,y+.450f,.075f,s->focus==i ? -1 : -2,verts,quads);
       fd_center_text(ui,actions[i],x,y+.581f,.145f,.029f,s->focus==i ? -1 : -2,verts,quads);
     }
   } else {

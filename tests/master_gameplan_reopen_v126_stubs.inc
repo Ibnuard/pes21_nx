@@ -17,6 +17,7 @@ static uint64_t exhibition_gameplan_portrait_retry_tick[2];
 static void *live_gameplan_window;
 static uint32_t exhibition_gameplan_custom_active,exhibition_plan_ready;
 static uint32_t exhibition_hub_squad_state,main_menu_2p_prematch_hub_input_pending;
+static uint64_t exhibition_hub_preview_selection[2];
 static uint32_t main_menu_2p_prematch_hub_active,main_menu_2p_prematch_lineup_count[2];
 static uint32_t main_menu_2p_transition_active,main_menu_2p_transition_kind,main_menu_controller_active;
 static uint32_t local_rematch_booting;

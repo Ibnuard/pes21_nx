@@ -238,19 +238,6 @@ static void check_data(void) {
               sizeof(required_runtime_files) / sizeof(required_runtime_files[0]));
 }
 
-static void set_screen_size(void) {
-  if (config.screen_width > 0 && config.screen_height > 0 &&
-      config.screen_width <= 1920 && config.screen_height <= 1080) {
-    screen_width = config.screen_width;
-    screen_height = config.screen_height;
-  } else {
-    // The game renders its 3D scene near 576p. Matching that surface avoids a
-    // costly full-screen upscale/composite on Switch while keeping a 16:9 UI.
-    screen_width = 1024;
-    screen_height = 576;
-  }
-}
-
 static void load_module(so_module *mod, const char *name, void **cursor) {
   const size_t used = (uintptr_t)*cursor - (uintptr_t)heap_so_base;
   if (used >= heap_so_limit ||
@@ -355,7 +342,6 @@ int main(void) {
   if (read_config(CONFIG_NAME) < 0)
     write_config(CONFIG_NAME);
   custom_playlist_init("playlist", config.custom_playlist != 0);
-  set_screen_size();
   check_syscalls();
   check_data();
 

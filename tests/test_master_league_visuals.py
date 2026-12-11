@@ -18,7 +18,7 @@ class MasterLeagueVisualTests(unittest.TestCase):
             raise unittest.SkipTest('Host C compiler/Pillow unavailable')
         cls.temp=tempfile.TemporaryDirectory(prefix='pesnx-career-layout-')
         cls.addClassCleanup(cls.temp.cleanup)
-        subprocess.run([sys.executable,str(ROOT/'tools/preview_master_league.py'),cls.temp.name],
+        subprocess.run([sys.executable,str(ROOT/'tools/preview_master_league.py'),cls.temp.name,'--geometry-only'],
                        cwd=ROOT,check=True,timeout=60,capture_output=True)
         cls.frames={p.stem:json.loads(p.read_text()) for p in Path(cls.temp.name).glob('*.json')}
 
@@ -123,13 +123,14 @@ class MasterLeagueVisualTests(unittest.TestCase):
         atlas=Image.open(source)
         self.assertEqual(atlas.mode,'RGBA')
         self.assertEqual(atlas.size,(spec['width'],spec['height']))
-        self.assertEqual(len(spec['sprites']),16)
+        self.assertEqual(len(spec['sprites']),23)
         self.assertEqual(atlas.getchannel('A').getextrema(),(0,255))
-        self.assertEqual(spec['canvas_size'],288)
+        cell=spec['canvas_size']
+        self.assertEqual(atlas.size,(5*cell,5*cell))
         for sprite in spec['sprites']:
             with self.subTest(icon=sprite['name']):
                 b=sprite['bounds'];art=sprite['artwork_bounds']
-                self.assertEqual((b[2]-b[0],b[3]-b[1]),(288,288))
+                self.assertEqual((b[2]-b[0],b[3]-b[1]),(cell,cell))
                 self.assertGreaterEqual(min(b),0)
                 self.assertLessEqual(max(b),atlas.width)
                 self.assertTrue(b[0]<art[0]<art[2]<b[2])
@@ -141,10 +142,10 @@ class MasterLeagueVisualTests(unittest.TestCase):
                 alpha=atlas.getchannel('A').crop(b).point(lambda a:255 if a>8 else 0)
                 visible=alpha.getbbox()
                 self.assertIsNotNone(visible)
-                self.assertAlmostEqual((visible[0]+visible[2])*.5,144,delta=.5)
-                self.assertAlmostEqual((visible[1]+visible[3])*.5,144,delta=.5)
-                self.assertGreaterEqual(min(visible[:2]),8)
-                self.assertLessEqual(max(visible[2:]),280)
+                self.assertAlmostEqual((visible[0]+visible[2])*.5,cell*.5,delta=.5)
+                self.assertAlmostEqual((visible[1]+visible[3])*.5,cell*.5,delta=.5)
+                self.assertGreaterEqual(min(visible[:2]),2)
+                self.assertLessEqual(max(visible[2:]),cell-2)
         icons=[d for d in self.frames['home-after-uefa-simulate'] if d['texture']==9]
         self.assertEqual(len(icons),3)
         for d in icons:
@@ -195,7 +196,7 @@ class MasterLeagueVisualTests(unittest.TestCase):
         icons=[d for d in self.frames['scorers-empty'] if d['texture']==7]
         self.assertEqual(len(icons),1)
         icon=icons[0]
-        self.assertGreaterEqual(icon['vertices'][2],.55)
+        self.assertEqual(tuple(icon['vertices'][i] for i in (2,3,18,19)),(.5,.5,1.,1.))
         self.assertAlmostEqual(icon['color'][3],.58,places=2)
         draws=self.frames['quick-save']
         helpers=[i for i,d in enumerate(draws) if 10<=d['texture']<=17]
@@ -335,8 +336,8 @@ class MasterLeagueVisualTests(unittest.TestCase):
             self.assertTrue(icons,name)
             for d in icons:
                 v=d['vertices']
-                self.assertEqual(int(v[2]*2),int(v[18]*2))
-                self.assertEqual(int(v[3]*2),int(v[19]*2))
+                self.assertEqual(int(v[2]*2),int(v[18]*2-1e-5))
+                self.assertEqual(int(v[3]*2),int(v[19]*2-1e-5))
                 self.assertAlmostEqual((v[16]-v[0])*640,(v[1]-v[17])*360,delta=.2)
         self.assertTrue(any(d['texture']==2 for d in self.frames['national-regional-cup']))
 

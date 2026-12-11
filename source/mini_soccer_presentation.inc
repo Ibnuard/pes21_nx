@@ -6,17 +6,20 @@
 static int32_t (*mini_presentation_category_volume)(const char *, float);
 static int32_t (*mini_presentation_category_native)(const char *, float);
 static int32_t (*mini_presentation_match_audio_init_original)(void);
+static float (*mini_presentation_saved_field_gain)(void);
+static void (*mini_presentation_refresh_sound)(void);
 static uint32_t mini_presentation_chant_preference = 1u;
 static uint32_t mini_presentation_audio_valid;
 static uint32_t mini_presentation_crowd_enabled;
 static uint32_t mini_presentation_audio_mini;
+static float mini_presentation_crowd_gain;
 
 /* A native sound-settings reload may write option 3 after match Init. Catch
  * that exact named category at the shared KS PLT; preserve all other buses and
  * every ordinary-mode value, including native error/return behaviour. */
 static int32_t mini_presentation_category_filter(const char *category,
                                                  float volume) {
-  if (mini_soccer_active() && category &&
+  if ((mini_soccer_active() || !__atomic_load_n(&mini_presentation_chant_preference, __ATOMIC_ACQUIRE)) && category &&
       !strcmp(category, "OptVol_Crowd")) volume = 0.0f;
   const int32_t result = mini_presentation_category_native(category, volume);
   if (!result && category && !strcmp(category, "OptVol_On_the_Field"))
@@ -31,23 +34,28 @@ static int mini_soccer_presentation_sync(uint32_t chant_enabled) {
                    __ATOMIC_RELEASE);
   const uint32_t mini = !!mini_soccer_active();
   const uint32_t enabled = !mini && !!chant_enabled;
+  const float gain = enabled ? (mini_presentation_saved_field_gain ?
+      mini_presentation_saved_field_gain() : 1.f) : 0.f;
   if (__atomic_load_n(&mini_presentation_audio_valid, __ATOMIC_ACQUIRE) &&
       __atomic_load_n(&mini_presentation_crowd_enabled, __ATOMIC_ACQUIRE) == enabled &&
+      mini_presentation_crowd_gain == gain &&
       __atomic_load_n(&mini_presentation_audio_mini, __ATOMIC_ACQUIRE) == mini)
     return 1;
   if (!mini_presentation_category_volume ||
-      mini_presentation_category_volume("OptVol_Crowd", enabled ? 1.0f : 0.0f)) {
+      mini_presentation_category_volume("OptVol_Crowd", gain)) {
     __atomic_store_n(&mini_presentation_audio_valid, 0u, __ATOMIC_RELEASE);
     return 0;
   }
   __atomic_store_n(&mini_presentation_crowd_enabled, enabled, __ATOMIC_RELEASE);
   __atomic_store_n(&mini_presentation_audio_mini, mini, __ATOMIC_RELEASE);
+  mini_presentation_crowd_gain = gain;
   __atomic_store_n(&mini_presentation_audio_valid, 1u, __ATOMIC_RELEASE);
   return 1;
 }
 
 static int32_t mini_presentation_match_audio_init(void) {
   const int32_t result = mini_presentation_match_audio_init_original();
+  if (mini_presentation_refresh_sound) mini_presentation_refresh_sound();
   __atomic_store_n(&mini_presentation_audio_valid, 0u, __ATOMIC_RELEASE);
   mini_soccer_presentation_sync(__atomic_load_n(
       &mini_presentation_chant_preference, __ATOMIC_ACQUIRE));

@@ -285,6 +285,25 @@ int main(void) {
   view.sides[1].stats_valid=0;capture("14-selector-edge-and-long-name");
   selector(1);view.side_count=1;capture("15-single-slot-picker");
   hub();capture("16-match-hub");
+  view.exhibition_preview=1;
+  view.sides[0].badge=FD_BADGE_BARCELONA;
+  view.sides[1].badge=FD_BADGE_MADRID;
+  fd_copy(view.sides[0].name,sizeof(view.sides[0].name),"FC BARCELONA");
+  fd_copy(view.sides[1].name,sizeof(view.sides[1].name),"REAL MADRID CF");
+  static const char *const exhibition_starters[2][11]={
+    {"Joan Garcia","Pau Cubarsi","Gerard Martin","Eric Garcia","Xavi Espart","Rodri",
+     "Fermin Lopez","Pedri","Lamine Yamal","Anthony Gordon","Raphinha"},
+    {"Thibaut Courtois","Raul Asencio","Antonio Rudiger","T. Alexander-Arnold","Alvaro Carreras",
+     "Federico Valverde","Jude Bellingham","Thiago Pitarch","Brahim Diaz","Arda Guler","Kylian Mbappe"}
+  };
+  for (unsigned side=0;side<2u;++side)
+    for (unsigned i=0;i<11u;++i)
+      fd_copy(view.sides[side].lineup[i],sizeof(view.sides[side].lineup[i]),exhibition_starters[side][i]);
+  capture("16a-exhibition-hub-loading");
+  view.hub_model[0]=87;view.hub_model[1]=88;
+  view.hub_model_row[0]=8;view.hub_model_row[1]=8;
+  capture("16b-exhibition-hub-models");
+  hub();
   for(uint32_t count=4;count<=5;count++)for(uint32_t focus=0;focus<count;focus++) {
     view.action_count=count;view.focus=focus;
     char name[96];snprintf(name,sizeof(name),"17-hub-%u-buttons-focus-%u",count,focus);capture(name);
@@ -310,16 +329,52 @@ int main(void) {
     fd_copy(view.rows[i].value,sizeof(view.rows[i].value),options[i]);
   }
   capture("22-general-settings");view.first_row=3;view.focus=8;capture("23-general-settings-scroll");
-  view.page=FD_PAUSE_SETTINGS;fd_copy(view.title,sizeof(view.title),"MATCH SETTINGS");capture("28-pause-match-settings");
+  base(FD_PAUSE_SETTINGS);view.row_count=6;view.total_rows=10;
+  fd_copy(view.title,sizeof(view.title),"GENERAL SETTINGS");
+  static const char *const pause_labels[]={"RADAR","GAME SPEED","NEXT TARGET INDICATOR",
+      "SHOW NAME PLATE","SHOW REPLAY","CHANT SFX","COMMENTARY VOLUME",
+      "MATCH SFX VOLUME","MENU SFX VOLUME","MUSIC VOLUME"};
+  static const char *const pause_values[]={"ON","0","ON","ON","ON","ON","80%","90%","70%","60%"};
+  for(uint32_t row=0;row<6;row++) {
+    fd_copy(view.rows[row].label,sizeof(view.rows[row].label),pause_labels[row]);
+    fd_copy(view.rows[row].value,sizeof(view.rows[row].value),pause_values[row]);
+  }
+  capture("28-pause-match-settings");
+  view.first_row=4;view.focus=9;
+  for(uint32_t row=0;row<6;row++) {
+    fd_copy(view.rows[row].label,sizeof(view.rows[row].label),pause_labels[row+4]);
+    fd_copy(view.rows[row].value,sizeof(view.rows[row].value),pause_values[row+4]);
+  }
+  capture("28a-pause-audio-settings");
+  view.first_row=0;view.focus=4;view.total_rows=9;
+  for(uint32_t row=0;row<6;row++) {
+    fd_copy(view.rows[row].label,sizeof(view.rows[row].label),pause_labels[row<5 ? row : 6]);
+    fd_copy(view.rows[row].value,sizeof(view.rows[row].value),pause_values[row<5 ? row : 6]);
+    view.rows[row].locked=row<5;
+  }
+  capture("28b-story-pause-settings-locked");
+  for(uint32_t row=0;row<6;row++)view.rows[row].locked=0;
   view.row_count=view.total_rows=4;view.first_row=0;view.focus=0;
   fd_copy(view.title,sizeof(view.title),"CAMERA SETTINGS");
   static const char *const camera[]={"CAMERA TYPE","HEIGHT","ZOOM","ANGLE"};
   for(uint32_t i=0;i<4;i++) {fd_copy(view.rows[i].label,sizeof(view.rows[i].label),camera[i]);fd_copy(view.rows[i].value,sizeof(view.rows[i].value),i ? "5" : "DYNAMIC WIDE");}
   capture("29-pause-camera-settings");
-  base(FD_VIDEO);view.row_count=view.total_rows=3;view.focus=2;fd_copy(view.title,sizeof(view.title),"SETTINGS");
-  fd_copy(view.rows[0].label,sizeof(view.rows[0].label),"GRAPHICS");fd_copy(view.rows[0].value,sizeof(view.rows[0].value),"HIGH");
-  fd_copy(view.rows[1].label,sizeof(view.rows[1].label),"FRAME RATE");fd_copy(view.rows[1].value,sizeof(view.rows[1].value),"60 FPS");
-  fd_copy(view.rows[2].label,sizeof(view.rows[2].label),"CUSTOM PLAYLIST");fd_copy(view.rows[2].value,sizeof(view.rows[2].value),"ON");capture("30-video-settings");
+  base(FD_VIDEO);view.row_count=VIDEO_VISIBLE_ROWS;view.total_rows=VIDEO_ROW_COUNT;
+  view.focus=VIDEO_RESOLUTION;fd_copy(view.title,sizeof(view.title),"SETTINGS");
+  static const char *const video_labels[]={"GRAPHICS","FRAME RATE","CUSTOM PLAYLIST","RESOLUTION","SHARPNESS","ANTI-ALIASING"};
+  static const char *const video_values[]={"HIGH","60 FPS","ON","STANDARD","PRESET","FXAA"};
+  for(uint32_t row=0;row<VIDEO_VISIBLE_ROWS;row++) {
+    fd_copy(view.rows[row].label,sizeof(view.rows[row].label),video_labels[row]);
+    fd_copy(view.rows[row].value,sizeof(view.rows[row].value),video_values[row]);
+  }
+  fd_copy(view.status,sizeof(view.status),"1280 X 720 AFTER RESTART");capture("30-video-settings");
+  screen_width=960;screen_height=540;
+  fd_copy(view.rows[VIDEO_RESOLUTION].value,sizeof(view.rows[VIDEO_RESOLUTION].value),"LOW");
+  fd_copy(view.status,sizeof(view.status),"960 X 540 AFTER RESTART");capture("30a-video-540p");
+  screen_width=1920;screen_height=1080;
+  fd_copy(view.rows[VIDEO_RESOLUTION].value,sizeof(view.rows[VIDEO_RESOLUTION].value),"HIGH");
+  fd_copy(view.status,sizeof(view.status),"1920 X 1080 AFTER RESTART");capture("30b-video-1080p");
+  screen_width=1280;screen_height=720;
   base(FD_INFO);view.row_count=3;
   fd_copy(view.rows[0].label,sizeof(view.rows[0].label),"Port & Mod By Ibnuard");
   fd_copy(view.rows[1].label,sizeof(view.rows[1].label),"Support: androswitch.vercel.app");
@@ -442,6 +497,8 @@ def main():
     parser.add_argument('--geometry-only', action='store_true')
     parser.add_argument('--animate', action='store_true', help='Render the production menu tween to an animated GIF')
     parser.add_argument('--story-preview', type=Path, help='Optional local image from the stock Story player renderer')
+    parser.add_argument('--exhibition-models', type=Path, nargs=2, metavar=('HOME', 'AWAY'),
+                        help='Optional local Exhibition model renders for layout review')
     args = parser.parse_args()
     output = args.output.resolve();output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='pes-frontdoor-preview-') as temporary:
@@ -469,6 +526,14 @@ def main():
             assets[80] = Image.open(ROOT / 'data/frontdoor_menu_icons.bin').convert('RGBA')
             if args.story_preview:
                 assets[86] = Image.open(args.story_preview).convert('RGBA')
+            else:
+                frames = [frame for frame in frames if frame.stem not in
+                          ('07h-story-name-with-model', '07i-story-hair-with-model')]
+            if args.exhibition_models:
+                for texture, image in enumerate(args.exhibition_models, 87):
+                    assets[texture] = Image.open(image).convert('RGBA')
+            else:
+                frames = [frame for frame in frames if frame.stem != '16b-exhibition-hub-models']
             for texture, mode in enumerate(('match', 'credits', 'modes', 'settings'), 81):
                 assets[texture] = Image.open(ROOT / 'data' / f'frontdoor_menu_{mode}.bin').convert('RGBA')
             # Luminance mask matches the runtime texture, not an edited image.
@@ -491,7 +556,9 @@ def main():
                      ('07b-story-hub', 'Story Hub'),
                      ('07c-story-quests', 'Quests'), ('07e-story-training', 'Training'), ('07f-story-promotion', 'Promotion'),
                      ('09-select-league', 'Select League'), ('10-select-team-home', 'Select Team'),
-                     ('12-teams-ready', 'Ready'), ('16-match-hub', 'Match Hub'), ('18-kits-home', 'Kits'), ('20-stadium', 'Stadium'),
+                     ('12-teams-ready', 'Ready'), ('16-match-hub', 'Match Hub'),
+                     (('16b-exhibition-hub-models' if args.exhibition_models else '16a-exhibition-hub-loading'), 'Exhibition Hub'),
+                     ('18-kits-home', 'Kits'), ('20-stadium', 'Stadium'),
                      ('37-half-time-overview', 'Half Time'), ('40-full-time-master-league', 'Full Time')]
             stems = [p.stem for p in frames]
             nav = '<nav aria-label="Flow utama">' + ''.join(f'<button data-frame="{stems.index(stem)}">{title}</button>' for stem, title in links) + '</nav>'

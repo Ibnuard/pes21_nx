@@ -16,6 +16,8 @@ typedef void (*OverlayBindVertexArrayProc)(GLuint);
 static OverlayGenVertexArraysProc overlay_gen_vertex_arrays;
 static OverlayBindVertexArrayProc overlay_bind_vertex_array;
 static Mutex overlay_vertex_mutex;
+static _Alignas(4) uint32_t overlay_context_epoch;
+static _Alignas(8) uintptr_t overlay_preview_context;
 static struct { EGLContext context; GLuint vao; } overlay_vertex_contexts[32];
 
 static int overlay_vertex_begin(GLuint buffer, GLuint position, GLuint uv,
@@ -76,6 +78,8 @@ void overlay_context_destroyed(void *context) {
   /* EGL owns the object destruction. The destroying thread need not be the
    * render thread; remove the key so a recycled EGL handle gets a fresh VAO. */
   mutexLock(&overlay_vertex_mutex);
+  if (__atomic_load_n(&overlay_preview_context, __ATOMIC_ACQUIRE) == (uintptr_t)context)
+    __atomic_add_fetch(&overlay_context_epoch, 1u, __ATOMIC_RELEASE);
   for (unsigned i = 0; i < 32; ++i)
     if (overlay_vertex_contexts[i].context == (EGLContext)context) {
       overlay_vertex_contexts[i].context = EGL_NO_CONTEXT;

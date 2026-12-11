@@ -98,6 +98,8 @@ static void glDepthMask(GLboolean value) {depth=value;calls++;}
 STUB(glBlendFunc_c) STUB(glBlendFuncSeparate_c) STUB(glDepthFunc_c)
 STUB(glCullFace_c) STUB(glFrontFace_c) STUB(glColorMask_c)
 STUB(glActiveTexture_c) STUB(glBindTexture_c) STUB(glDeleteTextures_c)
+STUB(glBindFramebuffer_diag) STUB(glViewport_diag)
+STUB(glDrawArrays_diag) STUB(glDrawElements_diag)
 ''' + helpers + r'''
 int main(void) {
   void (*resolved_disable)(GLenum)=(void (*)(GLenum))gl_cached_state_proc("glDisable");
@@ -109,11 +111,10 @@ int main(void) {
   glEnable_c(7);glDepthMask_c(1);assert(calls==6); // Retain redundant-call savings.
   assert(!gl_cached_state_proc(NULL) && !gl_cached_state_proc("glUnrelated"));
   assert(gl_cached_state_proc("glDeleteTextures")==glDeleteTextures_c);
-  // The v8 release routing remains native for these dynamically resolved APIs.
-  assert(!gl_cached_state_proc("glBindFramebuffer"));
-  assert(!gl_cached_state_proc("glViewport"));
-  assert(!gl_cached_state_proc("glDrawArrays"));
-  assert(!gl_cached_state_proc("glDrawElements"));
+  assert(gl_cached_state_proc("glBindFramebuffer")==glBindFramebuffer_diag);
+  assert(gl_cached_state_proc("glViewport")==glViewport_diag);
+  assert(gl_cached_state_proc("glDrawArrays")==glDrawArrays_diag);
+  assert(gl_cached_state_proc("glDrawElements")==glDrawElements_diag);
 }
 ''')
 

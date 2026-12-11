@@ -922,45 +922,58 @@ static void gl_diag_dump_program_once(GLuint program) {
               glGetError());
 }
 
-// Identify the first default-framebuffer draw that samples the most recently
-// observed non-black offscreen color attachment.
+// Identify the window draw that samples a completed scene color target.
 static GLComposeExperiment gl_diag_prepare_compose_experiment(GLsizei count) {
   GLComposeExperiment experiment = {0};
   const int slot = mc_current_slot();
   if (slot < 0 || g_mc[slot].framebuffer != 0)
     return experiment;
 
-  // High's final pass binds bloom on unit 0 and the full-size scene on unit 1.
-  // Match a color+depth target completed THIS frame, not a hardcoded GL name.
+  // High binds the full-size scene on unit 1 and bloom on unit 0. A camera
+  // cut can also insert a color-only pass between the unit 0 scene and the
+  // window. Prefer High's known source, then the direct path, then an earlier
+  // full-size scene actually sampled by the fullscreen triangle.
   unsigned int source_unit = 0;
-  for (unsigned int i = 0; count == 3 && i < 8; ++i) {
-    if (g_mc[slot].completed_scene[i].texture &&
-        g_mc[slot].completed_scene[i].texture == g_mc[slot].texture2d[1] &&
-        g_mc[slot].completed_scene[i].width == g_mc[slot].viewport[2] &&
-        g_mc[slot].completed_scene[i].height == g_mc[slot].viewport[3]) {
-      source_unit = 1;
-      g_mc[slot].scene_texture = g_mc[slot].completed_scene[i].texture;
-      g_mc[slot].scene_framebuffer = g_mc[slot].completed_scene[i].framebuffer;
-      g_mc[slot].scene_compose_pending = 1;
-      memset(g_mc[slot].completed_scene, 0, sizeof(g_mc[slot].completed_scene));
-      break;
+  const int direct = g_mc[slot].scene_compose_pending &&
+      g_mc[slot].scene_texture &&
+      g_mc[slot].texture2d[0] == g_mc[slot].scene_texture;
+  if (count == 3) {
+    for (unsigned int n = 0; n < 8; ++n) {
+      const unsigned int i = (g_mc[slot].completed_scene_next + 7u - n) % 8u;
+      if (!g_mc[slot].completed_scene[i].texture ||
+          g_mc[slot].completed_scene[i].width != g_mc[slot].viewport[2] ||
+          g_mc[slot].completed_scene[i].height != g_mc[slot].viewport[3]) continue;
+      const GLuint texture = g_mc[slot].completed_scene[i].texture;
+      if (texture == g_mc[slot].texture2d[1]) {
+        source_unit = 1;
+      } else if (direct || texture != g_mc[slot].texture2d[0]) {
+        continue;
+      } else if (experiment.matched) {
+        continue;
+      }
+      experiment.matched = 1;
+      experiment.texture = texture;
+      experiment.source_framebuffer = g_mc[slot].completed_scene[i].framebuffer;
+      if (source_unit == 1) break;
     }
   }
-  if (!g_mc[slot].scene_compose_pending || !g_mc[slot].scene_texture ||
-      g_mc[slot].texture2d[source_unit] != g_mc[slot].scene_texture)
-    return experiment;
+  if (!experiment.matched) {
+    if (!direct) return experiment;
+    experiment.matched = 1;
+    experiment.texture = g_mc[slot].scene_texture;
+    experiment.source_framebuffer = g_mc[slot].scene_framebuffer;
+  }
 
   g_mc[slot].scene_compose_pending = 0;
-  experiment.matched = 1;
+  memset(g_mc[slot].completed_scene, 0, sizeof(g_mc[slot].completed_scene));
+  g_mc[slot].completed_scene_next = 0;
   experiment.sequence = ++g_mc[slot].scene_compose_count;
   experiment.mode = 3;
 #ifdef DEBUG_LOG
   experiment.log_result = experiment.sequence <= 4 ||
                           ((experiment.sequence - 1) % 120) < 4;
 #endif
-  experiment.texture = g_mc[slot].texture2d[source_unit];
   experiment.sampler = g_mc[slot].sampler[source_unit];
-  experiment.source_framebuffer = g_mc[slot].scene_framebuffer;
   memcpy(experiment.viewport, g_mc[slot].viewport,
          sizeof(experiment.viewport));
 
@@ -1591,9 +1604,14 @@ typedef struct {
   GLuint program;
   GLint scene_location;
   GLint curve_location;
+  GLint filter_location;
+  GLint bloom_location;
   GLint configured_curve;
+  int configured_filter;
+  int configured_bloom;
   int uniforms_initialized;
   int attempted;
+  uint32_t logged_match;
 } GLFallbackProgram;
 
 static GLFallbackProgram gl_fallback_programs[GL_FALLBACK_PROGRAM_SLOTS];
@@ -1660,13 +1678,56 @@ static GLFallbackProgram *gl_diag_get_fallback_program(void) {
       "precision highp float;\n"
       "uniform sampler2D fallback_scene;\n"
       "uniform int fallback_curve;\n"
+      "uniform int fallback_filter;\n"
+      "uniform int fallback_bloom;\n"
       "in highp vec2 fallback_uv;\n"
       "layout(location = 0) out vec4 fallback_color;\n"
+      "vec3 sample_scene(vec2 uv) {\n"
+      "  vec3 c = texture(fallback_scene, uv).rgb;\n"
+      "  if (fallback_curve == 1) return sqrt(max(c, vec3(0.0)));\n"
+      "  if (fallback_curve == 2) return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2));\n"
+      "  return c;\n"
+      "}\n"
+      "float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }\n"
       "void main() {\n"
-      "  vec3 c = texture(fallback_scene, fallback_uv).rgb;\n"
-      "  if (fallback_curve == 1) c = sqrt(max(c, vec3(0.0)));\n"
-      "  else if (fallback_curve == 2) "
-      "c = pow(max(c, vec3(0.0)), vec3(1.0 / 2.2));\n"
+      "  vec3 c = sample_scene(fallback_uv);\n"
+      "  vec2 px = 1.0 / vec2(textureSize(fallback_scene, 0));\n"
+      "  int sharpness = fallback_filter & 3;\n"
+      "  if (sharpness > 0 || (fallback_filter & 4) != 0) {\n"
+      "    vec3 nw = sample_scene(fallback_uv + px * vec2(-1.0, -1.0));\n"
+      "    vec3 ne = sample_scene(fallback_uv + px * vec2( 1.0, -1.0));\n"
+      "    vec3 sw = sample_scene(fallback_uv + px * vec2(-1.0,  1.0));\n"
+      "    vec3 se = sample_scene(fallback_uv + px * vec2( 1.0,  1.0));\n"
+      "    if ((fallback_filter & 4) != 0) {\n"
+      "      float a = luma(nw), b = luma(ne), d = luma(sw), e = luma(se), m = luma(c);\n"
+      "      float low = min(m, min(min(a,b), min(d,e)));\n"
+      "      float high = max(m, max(max(a,b), max(d,e)));\n"
+      "      if (high - low > max(0.035, high * 0.095)) {\n"
+      "        vec2 dir = vec2((d+e)-(a+b), (a+d)-(b+e));\n"
+      "        float reduce = max((a+b+d+e) * 0.03125, 0.0078);\n"
+      "        dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + reduce), -6.0, 6.0) * px;\n"
+      "        vec3 inner = 0.5 * (sample_scene(fallback_uv - dir / 6.0) + sample_scene(fallback_uv + dir / 6.0));\n"
+      "        vec3 outer = 0.5 * inner + 0.25 * (sample_scene(fallback_uv - dir * 0.5) + sample_scene(fallback_uv + dir * 0.5));\n"
+      "        c = luma(outer) < low || luma(outer) > high ? inner : outer;\n"
+      "      }\n"
+      "    }\n"
+      "    if (sharpness > 0) {\n"
+      "      float amount = sharpness == 1 ? 0.17 : 0.30;\n"
+      "      if ((fallback_filter & 4) != 0) amount *= 0.55;\n"
+      "      c += amount * clamp(c - (nw + ne + sw + se) * 0.25, vec3(-0.2), vec3(0.2));\n"
+      "    }\n"
+      "  }\n"
+      "  if (fallback_bloom != 0) {\n"
+      "    vec2 spread = px * 3.0;\n"
+      "    vec3 glow = vec3(0.0);\n"
+      "    for (int i = 0; i < 4; ++i) {\n"
+      "      vec2 offset = vec2((i & 1) != 0 ? spread.x : -spread.x,\n"
+      "                         (i & 2) != 0 ? spread.y : -spread.y);\n"
+      "      vec3 tap = sample_scene(fallback_uv + offset);\n"
+      "      glow += tap * smoothstep(0.73, 0.98, luma(tap));\n"
+      "    }\n"
+      "    c += glow * 0.12 * max(vec3(1.0) - c, vec3(0.0));\n"
+      "  }\n"
       "  fallback_color = vec4(c, 1.0);\n"
       "}\n";
 
@@ -1696,6 +1757,8 @@ static GLFallbackProgram *gl_diag_get_fallback_program(void) {
           glGetUniformLocation(program, "fallback_scene");
       entry->curve_location =
           glGetUniformLocation(program, "fallback_curve");
+      entry->filter_location = glGetUniformLocation(program, "fallback_filter");
+      entry->bloom_location = glGetUniformLocation(program, "fallback_bloom");
       debugPrintf("GL fallback program ready context=%p program=%u "
                   "scene=%d curve=%d\n",
                   context, program, entry->scene_location,
@@ -1724,7 +1787,38 @@ static int gl_diag_draw_fallback(GLenum mode, unsigned int curve) {
   GLint saved_program = slot >= 0 ? (GLint)g_mc[slot].program : 0;
   if (slot < 0 || !saved_program)
     glGetIntegerv(GL_CURRENT_PROGRAM, &saved_program);
+  if (slot >= 0 && pes_controller_match_hud_inplay()) {
+    const uint32_t match = pes_controller_match_hud_session();
+    if (match && entry->logged_match != match) {
+      typedef void (*GetTextureLevel)(GLenum, GLint, GLenum, GLint *);
+      GetTextureLevel get_level = (GetTextureLevel)eglGetProcAddress("glGetTexLevelParameteriv");
+      GLint width = 0, height = 0;
+      if (get_level) {
+        const unsigned active = g_mc[slot].active_texture;
+        glActiveTexture(GL_TEXTURE0);
+        get_level(GL_TEXTURE_2D, 0, 0x1000 /* GL_TEXTURE_WIDTH */, &width);
+        get_level(GL_TEXTURE_2D, 0, 0x1001 /* GL_TEXTURE_HEIGHT */, &height);
+        glActiveTexture(GL_TEXTURE0 + active);
+      }
+      char message[144];
+      snprintf(message, sizeof(message), "v172 match=%u scene=%dx%d viewport=%dx%d",
+               match, width, height, g_mc[slot].viewport[2], g_mc[slot].viewport[3]);
+      scene_runtime_note("match render 3D", message);
+      entry->logged_match = match;
+    }
+  }
   glUseProgram(entry->program);
+  const int sharpness = video_sharpness();
+  const int filter = (sharpness > 1 ? sharpness - 1 : 0) |
+      (video_anti_aliasing() == 2 ? 4 : 0);
+  const int bloom = video_bloom() == 2;
+  if (!entry->uniforms_initialized || entry->configured_filter != filter ||
+      entry->configured_bloom != bloom) {
+    if (entry->filter_location >= 0) glUniform1i(entry->filter_location, filter);
+    if (entry->bloom_location >= 0) glUniform1i(entry->bloom_location, bloom);
+    entry->configured_filter = filter;
+    entry->configured_bloom = bloom;
+  }
   if (!entry->uniforms_initialized ||
       entry->configured_curve != (GLint)curve) {
     if (entry->scene_location >= 0)
@@ -1938,27 +2032,6 @@ static void glDrawElements_diag(GLenum mode, GLsizei count, GLenum type,
   gl_diag_finish_compose_experiment(&experiment);
 }
 
-#if defined(NEAR_CAMERA_TRACE) && !defined(DEBUG_LOG)
-/* Resolved core draws bypass the compositor wrapper in production. Preserve
- * that route while measuring; instrumentation must not repair/change a draw. */
-static void glDrawArrays_near(GLenum mode,GLint first,GLsizei count) {
-#ifdef NEAR_CAMERA_TRACE
-  nx_gpu_draw_begin();
-#endif
-  NX_NEAR_BEGIN();
-  glDrawArrays(mode,first,count);
-  NX_NEAR_DRAW(count>0?(uint64_t)count:0);
-}
-static void glDrawElements_near(GLenum mode,GLsizei count,GLenum type,const void *indices) {
-#ifdef NEAR_CAMERA_TRACE
-  nx_gpu_draw_begin();
-#endif
-  NX_NEAR_BEGIN();
-  glDrawElements(mode,count,type,indices);
-  NX_NEAR_DRAW(count>0?(uint64_t)count:0);
-}
-#endif
-
 #ifndef GL_DRAW_FRAMEBUFFER
 #define GL_DRAW_FRAMEBUFFER 0x8CA9
 #endif
@@ -2090,23 +2163,41 @@ static void glBindFramebuffer_diag(GLenum target, GLuint framebuffer) {
   if ((target == GL_FRAMEBUFFER || target == GL_DRAW_FRAMEBUFFER) &&
       slot >= 0 && g_mc[slot].framebuffer &&
       g_mc[slot].framebuffer != framebuffer) {
+    const GLuint previous_framebuffer = g_mc[slot].framebuffer;
     GLint color_type = 0, color = 0, depth = 0;
-    glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+    glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
         GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &color_type);
-    glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+    glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
         GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &color);
-    glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+    glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
         GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &depth);
 #ifdef PERF_TRACE
     perf_match_target(color_type == GL_NONE && depth != GL_NONE,
                       (unsigned)g_mc[slot].viewport[2], (unsigned)g_mc[slot].viewport[3]);
 #endif
+    for (unsigned int i = 0; i < 8; ++i) {
+      if (g_mc[slot].completed_scene[i].framebuffer == previous_framebuffer)
+        g_mc[slot].completed_scene[i].texture = 0;
+    }
     if (color_type == GL_TEXTURE && color > 0 && depth != GL_NONE) {
       const unsigned int i = g_mc[slot].completed_scene_next++ % 8;
       g_mc[slot].completed_scene[i].texture = (GLuint)color;
       g_mc[slot].completed_scene[i].framebuffer = g_mc[slot].framebuffer;
       g_mc[slot].completed_scene[i].width = g_mc[slot].viewport[2];
       g_mc[slot].completed_scene[i].height = g_mc[slot].viewport[3];
+    }
+    if (!framebuffer) {
+      /* A camera cut can reattach a scene texture to the same FBO name. Read
+       * this departure's attachment, including an explicit empty attachment,
+       * instead of carrying the live camera's previous color target. */
+      const GLuint texture = color_type == GL_TEXTURE && color > 0 ? (GLuint)color : 0;
+      if (g_mc[slot].scene_framebuffer != previous_framebuffer ||
+          g_mc[slot].scene_texture != texture)
+        g_mc[slot].scene_compose_count = 0;
+      g_mc[slot].scene_framebuffer = previous_framebuffer;
+      g_mc[slot].scene_texture = texture;
+      g_mc[slot].scene_compose_pending = texture &&
+          g_mc[slot].viewport[2] > 0 && g_mc[slot].viewport[3] > 0;
     }
   }
 #ifdef DEBUG_LOG
@@ -2118,50 +2209,6 @@ static void glBindFramebuffer_diag(GLenum target, GLuint framebuffer) {
       g_mc[slot].framebuffer != framebuffer)
     gl_diag_sample_offscreen(g_mc[slot].framebuffer, NULL);
 #endif
-  if ((target == GL_FRAMEBUFFER || target == GL_DRAW_FRAMEBUFFER) &&
-      slot >= 0 && g_mc[slot].framebuffer != 0 && framebuffer == 0) {
-    const GLuint previous_framebuffer = g_mc[slot].framebuffer;
-    GLuint color_texture = 0;
-    unsigned int sample = 0;
-    if (g_mc[slot].scene_framebuffer == previous_framebuffer &&
-        g_mc[slot].scene_texture) {
-      color_texture = g_mc[slot].scene_texture;
-      sample = 1;
-    } else {
-#ifdef DEBUG_LOG
-      sample = gl_diag_sample_offscreen(previous_framebuffer, &color_texture);
-#else
-      // The gameplay target is the full-size texture-backed FBO that is
-      // immediately composed to the window. Capturing its attachment directly
-      // avoids the old 16x16 glReadPixels probe and its GPU pipeline stall.
-      GLint color_type = GL_NONE;
-      GLint color_name = 0;
-      glGetFramebufferAttachmentParameteriv(
-          GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-          GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &color_type);
-      glGetFramebufferAttachmentParameteriv(
-          GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-          GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &color_name);
-      if (color_type == GL_TEXTURE && color_name > 0 &&
-          g_mc[slot].viewport[2] > 0 && g_mc[slot].viewport[3] > 0) {
-        color_texture = (GLuint)color_name;
-        sample = 1;
-      }
-#endif
-    }
-    if (sample && color_texture) {
-      if (g_mc[slot].scene_framebuffer != previous_framebuffer ||
-          g_mc[slot].scene_texture != color_texture)
-        g_mc[slot].scene_compose_count = 0;
-      g_mc[slot].scene_framebuffer = previous_framebuffer;
-      g_mc[slot].scene_texture = color_texture;
-    }
-    if (g_mc[slot].scene_framebuffer == previous_framebuffer &&
-        g_mc[slot].scene_texture)
-      g_mc[slot].scene_compose_pending = 1;
-    if (sample)
-      g_mc[slot].trace_default_draws = 12;
-  }
 #ifdef PERF_TRACE
   if ((target == GL_FRAMEBUFFER || target == GL_DRAW_FRAMEBUFFER) && slot >= 0 &&
       !g_mc[slot].framebuffer && framebuffer)
@@ -2468,6 +2515,8 @@ static __eglMustCastToProperFunctionPointerType gl_cached_state_proc(const char 
   // UE materials and the Fox character renderer can obtain core entry points
   // by different routes. Bypassing one setter leaves the redundant-state
   // cache stale: a later restore may then be suppressed (including kit draws).
+  // Scene draws and target/viewport tracking also share this route so replay
+  // post-processing can use the same compositor as the ordinary match camera.
   if (!name) return NULL;
 #define CACHED_GL(api, wrapper) if (!strcmp(name, #api)) \
     return (__eglMustCastToProperFunctionPointerType)&wrapper
@@ -2483,6 +2532,10 @@ static __eglMustCastToProperFunctionPointerType gl_cached_state_proc(const char 
   CACHED_GL(glActiveTexture, glActiveTexture_c);
   CACHED_GL(glBindTexture, glBindTexture_c);
   CACHED_GL(glDeleteTextures, glDeleteTextures_c);
+  CACHED_GL(glBindFramebuffer, glBindFramebuffer_diag);
+  CACHED_GL(glViewport, glViewport_diag);
+  CACHED_GL(glDrawArrays, glDrawArrays_diag);
+  CACHED_GL(glDrawElements, glDrawElements_diag);
 #undef CACHED_GL
   return NULL;
 }
@@ -2542,17 +2595,6 @@ eglGetProcAddress_diag(const char *name) {
     return (__eglMustCastToProperFunctionPointerType)&glLinkProgram_diag;
   if (name && !strcmp(name, "glDeleteProgram") && proc)
     return (__eglMustCastToProperFunctionPointerType)&glDeleteProgram_c;
-#ifdef DEBUG_LOG
-  if (name && !strcmp(name, "glDrawArrays") && proc)
-    return (__eglMustCastToProperFunctionPointerType)&glDrawArrays_diag;
-  if (name && !strcmp(name, "glDrawElements") && proc)
-    return (__eglMustCastToProperFunctionPointerType)&glDrawElements_diag;
-#elif defined(NEAR_CAMERA_TRACE)
-  if (name && !strcmp(name, "glDrawArrays") && proc)
-    return (__eglMustCastToProperFunctionPointerType)&glDrawArrays_near;
-  if (name && !strcmp(name, "glDrawElements") && proc)
-    return (__eglMustCastToProperFunctionPointerType)&glDrawElements_near;
-#endif
   if (name && !strcmp(name, "glBlitFramebuffer") && proc) {
     gl_blit_framebuffer_real = (GLBlitFramebufferProc)proc;
     return (__eglMustCastToProperFunctionPointerType)&glBlitFramebuffer_diag;
@@ -2723,18 +2765,20 @@ static void glLinkProgram_diag(GLuint program) {
 #endif
 }
 
+static EGLSurface main_window_surface = EGL_NO_SURFACE;
+static NWindow *main_present_window;
+
 // Frame boundary: invalidate the state cache once per frame, then run the real
 // swap hook. The wrapper's own direct GL there (movie player / FPS overlay) goes
 // around the cache, so this keeps the game's next frame from trusting a stale
-// entry. Kept in this TU so no cross-file symbol is needed. eglSwapBuffersHook is
-// defined in movie_player.c (already referenced by the import table below).
-extern unsigned int eglSwapBuffersHook(void *display, void *surface);
+// entry.
 static unsigned int eglSwapBuffers_cache(void *display, void *surface) {
 #ifdef STARTUP_RENDER_AUDIT
   nx_start_present(pes_controller_match_hud_inplay(),pes_controller_match_hud_session());
 #endif
   const int completed_slot = mc_current_slot();
   if (completed_slot >= 0) {
+    g_mc[completed_slot].scene_compose_pending = 0;
     memset(g_mc[completed_slot].completed_scene, 0,
            sizeof(g_mc[completed_slot].completed_scene));
     g_mc[completed_slot].completed_scene_next = 0;
@@ -2847,7 +2891,8 @@ static unsigned int eglSwapBuffers_cache(void *display, void *surface) {
       g_mc[completed_slot].dpy==(EGLDisplay)display &&
       g_mc[completed_slot].draw==(EGLSurface)surface && submitted_context!=0;
   gl_state_cache_reset();
-  const unsigned int result = eglSwapBuffersHook(display, surface);
+  NWindow *window = surface == main_window_surface ? main_present_window : NULL;
+  const unsigned int result = eglSwapBuffersHook(display, surface, window);
   gl_state_cache_reset(); // Direct overlay calls/callbacks cannot seed next-frame state.
   nx_upload_presented(&gl_upload_budget,submitted_context,result && presented_current);
 #ifdef NEAR_CAMERA_TRACE
@@ -2913,8 +2958,6 @@ typedef struct {
   EGLint width;
   EGLint height;
 } FakePbuffer;
-
-static EGLSurface main_window_surface = EGL_NO_SURFACE;
 
 #define GL_DIAG_CONTEXTS 16
 static EGLContext gl_diag_contexts[GL_DIAG_CONTEXTS];
@@ -3027,9 +3070,14 @@ static EGLSurface eglCreateWindowSurface_cache(EGLDisplay dpy,
                                                 EGLConfig config,
                                                 EGLNativeWindowType window,
                                                 const EGLint *attribs) {
+  NWindow *native_window = (NWindow *)window;
+  const int is_default_window = native_window == nwindowGetDefault();
+  if (is_default_window)
+    nwindowSetDimensions(native_window, screen_width, screen_height);
   EGLSurface surface = eglCreateWindowSurface(dpy, config, window, attribs);
   if (surface != EGL_NO_SURFACE) {
     main_window_surface = surface;
+    main_present_window = is_default_window ? native_window : NULL;
   }
   debugPrintf("eglCreateWindowSurface(dpy=%p config=%p window=%p) -> %p "
               "err=%x\n",
@@ -3199,8 +3247,10 @@ static EGLBoolean eglDestroySurface_cache(EGLDisplay dpy, EGLSurface surface) {
         __atomic_store_n(&g_mc[i].read_retired, 1u, __ATOMIC_RELEASE);
     }
     pthread_mutex_unlock(&g_mc_registry_mutex);
-    if (surface == main_window_surface)
+    if (surface == main_window_surface) {
       main_window_surface = EGL_NO_SURFACE;
+      main_present_window = NULL;
+    }
   }
   debugPrintf("eglDestroySurface(dpy=%p surface=%p) -> %d\n",
               dpy, surface, result);
@@ -3222,7 +3272,10 @@ static EGLBoolean eglQuerySurface_compat(EGLDisplay dpy, EGLSurface surface,
     return EGL_TRUE;
   }
   EGLBoolean result = eglQuerySurface(dpy, surface, attribute, value);
-  if (result == EGL_TRUE && value && *value == 0) {
+  // Android continues to render at its configured size. The overlay uses the
+  // physical surface size through the unwrapped EGL API.
+  if (result == EGL_TRUE && value &&
+      ((surface == main_window_surface && main_present_window) || *value == 0)) {
     if (attribute == EGL_WIDTH)
       *value = screen_width;
     else if (attribute == EGL_HEIGHT)
@@ -4032,9 +4085,13 @@ void glGetShaderInfoLogHook(GLuint shader, GLsizei maxLength, GLsizei *length, G
 }
 
 void glTexParameteriHook(GLenum target, GLenum param, GLint val) {
-  // force trilinear filtering instead of bilinear+nearest mipmap
-  if (val == GL_LINEAR_MIPMAP_NEAREST)
-    val = GL_LINEAR_MIPMAP_LINEAR;
+  const unsigned filter = video_texture_filter_at_boot();
+  if (param == GL_TEXTURE_MIN_FILTER) {
+    if (val == GL_LINEAR_MIPMAP_NEAREST && (filter >= 2 || (!filter && config.trilinear_filter)))
+      val = GL_LINEAR_MIPMAP_LINEAR;
+    else if (val == GL_LINEAR_MIPMAP_LINEAR && filter == 1)
+      val = GL_LINEAR_MIPMAP_NEAREST;
+  }
   glTexParameteri(target, param, val);
 }
 
@@ -4985,7 +5042,6 @@ void update_imports(void) {
 #ifdef NEAR_CAMERA_TRACE
   gl_render_probe_configure();
 #endif
-  // only install the hook when the config option is enabled
-  if (config.trilinear_filter)
-    so_find_import(dynlib_functions, dynlib_numfunctions, "glTexParameteri")->func = (uintptr_t)glTexParameteriHook;
+  so_find_import(dynlib_functions, dynlib_numfunctions, "glTexParameteri")->func =
+      (uintptr_t)glTexParameteriHook;
 }

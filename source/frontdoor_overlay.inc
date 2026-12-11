@@ -4,6 +4,7 @@
  * renderer without booting the game or touching a save. */
 #include "main_menu_layout.h"
 #include "mini_soccer.h"
+#include "video_settings.h"
 #include "competition_frontend.h"
 typedef enum {
   FD_NONE, FD_TITLE, FD_MENU, FD_MATCH, FD_MODES, FD_SELECTOR,
@@ -20,7 +21,7 @@ static int fd_submenu_page(FrontdoorPage page) {
 typedef struct {
   char label[96], value[96];
   uint32_t badge;
-  int relative;
+  int relative, locked;
 } FrontdoorRow;
 typedef struct {
   char owner[24], title[96], name[96], lineup[11][64];
@@ -38,6 +39,9 @@ typedef struct {
   float menu_weights[NX_MAIN_MENU_COUNT];
   float menu_idle_phase;
   int exhibition, kit_editing, confirm, mini_soccer;
+  int exhibition_preview;
+  GLuint hub_model[2];
+  uint32_t hub_model_row[2];
   int mini_players_open, mini_players_pending, mini_story_bench_test;
   int mini_complete;
   uint32_t mini_matchday;
@@ -244,10 +248,14 @@ static void frontdoor_snapshot(FrontdoorView *v,FrontdoorPage page,
     v->focus=pause ? pes_controller_pause_settings_focus() : video ? pes_controller_custom_video_settings_focus() : pes_controller_custom_match_settings_focus();
     v->total_rows=pause ? pes_controller_pause_settings_count() : video ? pes_controller_custom_video_settings_count() : pes_controller_custom_match_settings_count();
     v->row_count=v->total_rows<6u ? v->total_rows : 6u;
-    if(v->row_count && v->focus>=v->row_count)v->first_row=v->focus-v->row_count+1u;
+    if(video) v->first_row=video_first_row(v->focus);
+    else if(v->row_count && v->focus>=v->row_count)v->first_row=v->focus-v->row_count+1u;
     fd_copy(v->title,sizeof(v->title),pause ? pes_controller_pause_settings_title() : video ? "SETTINGS" : "GENERAL SETTINGS");
+    if(video)
+      fd_copy(v->status,sizeof(v->status),video_restart_hint(v->focus,video_override(v->focus)));
     for(uint32_t i=0;i<v->row_count;i++) {
       const uint32_t row=v->first_row+i;
+      v->rows[i].locked=pause && !pes_controller_pause_settings_editable(row);
       fd_copy(v->rows[i].label,sizeof(v->rows[i].label),pause ? pes_controller_pause_settings_label(row) : video ? pes_controller_custom_video_settings_label(row) : pes_controller_custom_match_settings_label(row));
       fd_copy(v->rows[i].value,sizeof(v->rows[i].value),pause ? pes_controller_pause_settings_value(row) : video ? pes_controller_custom_video_settings_value(row) : pes_controller_custom_match_settings_value(row));
     }
@@ -347,7 +355,7 @@ static void fd_action_content(MasterLeagueRender *ui,const char *label,uint32_t 
   const float ih=.046f,iw=ih*screen_height/screen_width,gap=.010f;
   const float tw=fminf(w-iw-gap-.020f,measure_efootball_line_mode(label,(int)strlen(label),text_h*screen_height,EFOOTBALL_FONT_BOLD,0)/screen_width);
   const float gx=x+(w-(iw+gap+tw))*.5f,cy=y+h*.5f;
-  ml_ui_header_icon(ui,icon,gx,cy-ih*.5f,ih,verts,quads);
+  ml_ui_header_icon_ink(ui,icon,gx,cy-ih*.5f,ih,ink,verts,quads);
   fd_text(ui,label,gx+iw+gap,fd_cap_top(cy,text_h),tw+.002f,text_h,ink,verts,quads);
 }
 static void fd_card(MasterLeagueRender *ui,float x,float y,float w,float h,
@@ -361,10 +369,11 @@ static void fd_card(MasterLeagueRender *ui,float x,float y,float w,float h,
 }
 static void fd_header(MasterLeagueRender *ui,const char *title,const char *subtitle,
     uint32_t icon,GLfloat *verts,int *quads) {
-  fd_art(ui,2,.03f,.028f,.94f,.128f,verts,quads);
-  ml_ui_text(ui,title,.055f,.048f,.68f,.0444f,1,-1,0,1,verts,quads);
-  fd_text(ui,subtitle,.055f,.107f,.80f,.025f,-1,verts,quads);
-  ml_ui_header_icon(ui,icon,.91f,.056f,.072f,verts,quads);
+  const int has_subtitle=subtitle && subtitle[0];
+  fd_art(ui,2,.03f,.028f,.94f,has_subtitle ? .128f : .100f,verts,quads);
+  ml_ui_text(ui,title,.055f,has_subtitle ? .048f : .054f,.80f,.0444f,1,-1,0,1,verts,quads);
+  if(has_subtitle) fd_text(ui,subtitle,.055f,.107f,.80f,.025f,-1,verts,quads);
+  ml_ui_header_icon(ui,icon,.91f,has_subtitle ? .056f : .046f,has_subtitle ? .072f : .064f,verts,quads);
 }
 static void fd_helper_at(MasterLeagueRender *ui,const char *key,const char *label,
     float cy,float *x,GLfloat *verts,int *quads) {
@@ -452,7 +461,9 @@ static void fd_footer(MasterLeagueRender *ui,const FrontdoorView *v,GLfloat *ver
       fd_helper(ui,">","NEXT",&x,verts,quads);
     }
   }else {
-    fd_helper(ui,"A",page==FD_SELECTOR ? "CONFIRM" : page>=FD_KITS && page<FD_MINI_MODES ? "CHANGE" : "SELECT",&x,verts,quads);
+    const uint32_t visible_focus=v->focus>=v->first_row ? v->focus-v->first_row : 6u;
+    if(page!=FD_PAUSE_SETTINGS || visible_focus>=6u || !v->rows[visible_focus].locked)
+      fd_helper(ui,"A",page==FD_SELECTOR ? "CONFIRM" : page>=FD_KITS && page<FD_MINI_MODES ? "CHANGE" : "SELECT",&x,verts,quads);
     fd_helper(ui,"B","BACK",&x,verts,quads);
     if(page==FD_VIDEO)fd_helper(ui,"ZL","PLAYLIST INFO",&x,verts,quads);
     if(page==FD_SELECTOR) {
@@ -616,7 +627,8 @@ static void fd_stars(MasterLeagueRender *ui,uint32_t grade,float x,float y,GLflo
   }
 }
 static void fd_selector(MasterLeagueRender *ui,const FrontdoorView *v,GLfloat *verts,int *quads) {
-  fd_header(ui,v->side_count==1 ? "SELECT YOUR CLUB" : "SELECT TEAMS",v->mini_soccer ? (v->side_count==1 ? "MINI SOCCER" : v->exhibition ? "MINI SOCCER - VS COM" : "MINI SOCCER - 2 PLAYER") : v->side_count==1 ? "CHOOSE A TEAM FOR THIS SLOT" : v->exhibition ? "EXHIBITION HOME AND AWAY" : "LOCAL MATCH",ML_HEADER_SQUAD,verts,quads);
+  fd_header(ui,v->side_count==1 ? "SELECT YOUR CLUB" : "SELECT TEAMS",
+      v->mini_soccer ? "MINI SOCCER" : NULL,ML_HEADER_SQUAD,verts,quads);
   for(uint32_t side=0;side<v->side_count && side<2u;side++) {
     const FrontdoorSide *s=&v->sides[side];
     const float x=v->side_count==1 ? .275f : side ? .525f : .035f,w=.44f;
@@ -664,7 +676,41 @@ static void fd_selector(MasterLeagueRender *ui,const FrontdoorView *v,GLfloat *v
   }
   if(v->side_count==2)ml_ui_center_text(ui,"VS",.478f,.476f,.045f,.08f,.036f,0,-2,verts,quads);
 }
+static void fd_exhibition_lineups(MasterLeagueRender *ui,const FrontdoorView *v,GLfloat *verts,int *quads) {
+  fd_center_text(ui,"EXHIBITION",.350f,.065f,.300f,.038f,-2,verts,quads);
+  fd_rect(ui,.372f,.064f,.045f,.003f,.05f,.32f,.76f,verts,quads);
+  fd_rect(ui,.583f,.064f,.045f,.003f,.83f,.11f,.22f,verts,quads);
+  fd_center_text(ui,"STARTING XI",.400f,.302f,.200f,.0195f,-3,verts,quads);
+  for (unsigned side=0;side<2u;++side) {
+    const FrontdoorSide *s=&v->sides[side];
+    const float x=side ? .511f : .293f, width=.196f;
+    const float model_x=side ? .719f : .019f;
+    const float r=side ? .83f : .05f, g=side ? .11f : .32f, b=side ? .22f : .76f;
+    ml_ui_image(ui,gl.badge_tex,s->badge,x+(.196f-.062f)*.5f,.117f,.062f,.110f,verts,quads);
+    fd_center_text(ui,s->name,x-.008f,.253f,width+.016f,.032f,-2,verts,quads);
+    ml_ui_rect(ui,x,.326f,width,.424f,1.f,1.f,1.f,.78f,-1,0,1,verts,quads);
+    fd_rect(ui,x+.021f,.326f,width-.042f,.003f,r,g,b,verts,quads);
+    for (unsigned i=0;i<s->lineup_count && i<11u;++i) {
+      const float y=.347f+.0372f*i;
+      const int featured=v->hub_model[side] && v->hub_model_row[side]==i;
+      if (featured) {
+        ml_ui_rect(ui,x+.013f,y-.015f,width-.026f,.030f,r,g,b,.12f,-1,0,1,verts,quads);
+        fd_rect(ui,x+.021f,y-.003f,.0034f,.006f,r,g,b,verts,quads);
+      }
+      fd_center_text(ui,s->lineup[i],x+.027f,y,width-.054f,.0236f,-2,verts,quads);
+    }
+    if (!s->lineup_count) fd_center_text(ui,"LINEUP NOT READY",x,.420f,width,.022f,-3,verts,quads);
+    if (v->hub_model[side]) {
+      ml_ui_image(ui,v->hub_model[side],0,model_x,.058f,.262f,.712f,verts,quads);
+    } else {
+      ml_ui_image(ui,gl.badge_tex,s->badge,model_x+(.262f-.105f)*.5f,.327f,.105f,.187f,verts,quads);
+    }
+  }
+}
+
 static void fd_hub(MasterLeagueRender *ui,const FrontdoorView *v,GLfloat *verts,int *quads) {
+  if (v->exhibition_preview) fd_exhibition_lineups(ui,v,verts,quads);
+  else {
   fd_header(ui,v->mini_soccer ? "MINI SOCCER" : "MATCH HUB",v->subtitle,ML_HEADER_MATCH,verts,quads);
   for(uint32_t side=0;side<2u;side++) {
     const FrontdoorSide *s=&v->sides[side];const float x=side ? .525f : .035f;
@@ -686,8 +732,9 @@ static void fd_hub(MasterLeagueRender *ui,const FrontdoorView *v,GLfloat *verts,
     if(!s->lineup_count)fd_text(ui,"LINEUP NOT READY",x+.151f,.383f,.26f,.0278f,-3,verts,quads);
   }
   ml_ui_center_text(ui,"VS",.478f,.422f,.045f,.08f,.036f,0,-2,verts,quads);
+  }
   static const char *const labels[]={"STADIUM","KITS","KICK OFF","GAME PLAN","GENERAL SETTINGS"};
-  static const uint32_t icons[]={ML_HEADER_MATCH,ML_HEADER_SQUAD,ML_HEADER_MATCH,ML_HEADER_TACTICS,ML_HEADER_SETTINGS};
+  static const uint32_t icons[]={ML_HEADER_STADIUM,ML_HEADER_KIT,ML_HEADER_MATCH,ML_HEADER_TACTICS,ML_HEADER_SETTINGS};
   const uint32_t count=v->action_count ? v->action_count : 5u;
   const float gap=.012f,w=(.93f-(count-1u)*gap)/count;
   for(uint32_t i=0;i<count && i<5u;i++) {
@@ -698,7 +745,7 @@ static void fd_hub(MasterLeagueRender *ui,const FrontdoorView *v,GLfloat *verts,
   }
 }
 static void fd_kits(MasterLeagueRender *ui,const FrontdoorView *v,GLfloat *verts,int *quads) {
-  fd_header(ui,"SELECT KITS","HOME AND AWAY UNIFORMS",ML_HEADER_SQUAD,verts,quads);
+  fd_header(ui,"SELECT KITS",NULL,ML_HEADER_KIT,verts,quads);
   for(uint32_t side=0;side<2u;side++) {
     const float x=side ? .525f : .035f;const FrontdoorSide *s=&v->sides[side];const int selected=v->focus==side;
     if(selected && !v->kit_editing) {
@@ -713,7 +760,7 @@ static void fd_kits(MasterLeagueRender *ui,const FrontdoorView *v,GLfloat *verts
       const float h=.344f,w=fminf(.37f,h*screen_height/screen_width*aspect);
       ml_ui_image(ui,gl.native_uniform_texture[side],0,x+(.44f-w)*.5f,.342f,w,h,verts,quads);
     }else {
-      ml_ui_header_icon(ui,ML_HEADER_SQUAD,x+.18f,.427f,.14f,verts,quads);
+      ml_ui_header_icon_ink(ui,ML_HEADER_KIT,x+.18f,.427f,.14f,-2,verts,quads);
       ml_ui_center_text(ui,"KIT PREVIEW UNAVAILABLE",x+.018f,.618f,.404f,.04f,.025f,0,-3,verts,quads);
     }
     fd_card(ui,x+.015f,.727f,.410f,.087f,selected && v->kit_editing,side,verts,quads);
@@ -730,35 +777,38 @@ static void fd_kits(MasterLeagueRender *ui,const FrontdoorView *v,GLfloat *verts
 }
 static void fd_settings(MasterLeagueRender *ui,const FrontdoorView *v,GLfloat *verts,int *quads) {
   fd_header(ui,v->page==FD_STADIUM ? "STADIUM" : v->title[0] ? v->title : "GENERAL SETTINGS",
-      v->page==FD_VIDEO ? "DISPLAY AND AUDIO" : v->page==FD_PAUSE_SETTINGS ? "MATCH PREFERENCES" : "MATCH PREFERENCES",ML_HEADER_SETTINGS,verts,quads);
-  const float h=.032f+v->row_count*.09f,y=.20f+(.664f-h)*.5f;
+      NULL,v->page==FD_STADIUM ? ML_HEADER_STADIUM : ML_HEADER_SETTINGS,verts,quads);
+  const float h=.032f+v->row_count*.09f,y=video_rows_top(v->row_count)-.021f;
   fd_card(ui,.11f,y,.78f,h,0,0,verts,quads);
   for(uint32_t i=0;i<v->row_count && i<6u;i++) {
     const float yy=y+.021f+i*.09f;const int selected=v->focus==v->first_row+i;
     fd_card(ui,.126f,yy,.748f,.077f,selected,0,verts,quads);
     fd_text(ui,v->rows[i].label,.146f,fd_cap_top(yy+.0385f,.0306f),.429f,.0306f,selected ? -1 : -2,verts,quads);
     fd_rect(ui,.596f,yy+.008f,.263f,.061f,.95f,.975f,1.f,verts,quads);
-    ml_ui_icon(ui,0,.603f,yy+.0165f,.044f,verts,quads);
-    ml_ui_icon(ui,1,.827f,yy+.0165f,.044f,verts,quads);
-    fd_center_text(ui,v->rows[i].value,.641f,yy+.0385f,.173f,.0306f,-2,verts,quads);
+    if(!v->rows[i].locked) {
+      ml_ui_icon(ui,0,.603f,yy+.0165f,.044f,verts,quads);
+      ml_ui_icon(ui,1,.827f,yy+.0165f,.044f,verts,quads);
+    }
+    fd_center_text(ui,v->rows[i].locked ? "LOCKED" : v->rows[i].value,
+        .641f,yy+.0385f,.173f,.0306f,v->rows[i].locked ? -3 : -2,verts,quads);
   }
   if(v->total_rows>v->row_count) {
     const float track=v->row_count*.09f-.020f,thumb=track*v->row_count/v->total_rows;
     fd_rect(ui,.881f,y+.021f,.003f,track,.83f,.87f,.93f,verts,quads);
     fd_rect(ui,.881f,y+.021f+(track-thumb)*v->first_row/(v->total_rows-v->row_count),.003f,thumb,.04f,.36f,.80f,verts,quads);
   }
-  if(v->page==FD_STADIUM && v->status[0])
+  if((v->page==FD_STADIUM || v->page==FD_VIDEO) && v->status[0])
     fd_center_text(ui,v->status,.12f,.852f,.76f,.023f,-3,verts,quads);
 }
 static void fd_info(MasterLeagueRender *ui,const FrontdoorView *v,GLfloat *verts,int *quads) {
   if(!strcmp(v->title,"CUSTOM PLAYLIST") || !strcmp(v->title,"MINI SOCCER")) {
-    fd_header(ui,v->title,"",ML_HEADER_SETTINGS,verts,quads);
+    fd_header(ui,v->title,NULL,ML_HEADER_SETTINGS,verts,quads);
     fd_card(ui,.12f,.265f,.76f,.510f,0,0,verts,quads);
     for(uint32_t i=0;i<v->row_count && i<6u;i++)
       fd_center_text(ui,v->rows[i].label,.15f,.350f+i*.076f,.70f,.0306f,-2,verts,quads);
     return;
   }
-  fd_header(ui,v->title[0] ? v->title : "CREDITS","FOOTBALLNX ANDROSWITCH PROJECT",ML_HEADER_MESSAGES,verts,quads);
+  fd_header(ui,v->title[0] ? v->title : "CREDITS",NULL,ML_HEADER_MESSAGES,verts,quads);
   fd_card(ui,.16f,.244f,.68f,.578f,0,0,verts,quads);
   fd_brand(ui,.34f,.295f,.32f,verts,quads);
   for(uint32_t i=0;i<v->row_count && i<6u;i++)
@@ -816,7 +866,7 @@ static void fd_match_stats(MasterLeagueRender *ui,const FrontdoorView *v,
 static void fd_pause(MasterLeagueRender *ui,const FrontdoorView *v,GLfloat *verts,int *quads) {
   fd_match_stats(ui,v,"PAUSE MENU",verts,quads);
   static const char *const labels_action[]={"GAME PLAN","GENERAL SETTINGS","CAMERA SETTINGS","TOP MENU"};
-  static const uint32_t icons[]={ML_HEADER_TACTICS,ML_HEADER_SETTINGS,ML_HEADER_SETTINGS,ML_HEADER_NEWS};
+  static const uint32_t icons[]={ML_HEADER_TACTICS,ML_HEADER_SETTINGS,ML_HEADER_CAMERA,ML_HEADER_HOME};
   for(uint32_t i=0;i<4u;i++) {
     const float x=.035f+i*.2375f;
     fd_card(ui,x,.778f,.2175f,.107f,v->focus==i,0,verts,quads);
@@ -833,7 +883,7 @@ static void fd_result(MasterLeagueRender *ui,const FrontdoorView *v,GLfloat *ver
     const float x=start+i*(width+gap);
     const char *label=v->rows[i].label;
     const uint32_t icon=!strcmp(label,"GAME PLAN") ? ML_HEADER_TACTICS :
-        (!strncmp(label,"BACK TO ",8) || !strcmp(label,"TOP TO MENU")) ? ML_HEADER_NEWS : ML_HEADER_MATCH;
+        (!strncmp(label,"BACK TO ",8) || !strcmp(label,"TOP TO MENU")) ? ML_HEADER_HOME : ML_HEADER_MATCH;
     fd_card(ui,x,.778f,width,.107f,v->focus==i,0,verts,quads);
     fd_action_content(ui,label,icon,x,.778f,width,.107f,.026f,v->focus==i ? -1 : -2,verts,quads);
   }

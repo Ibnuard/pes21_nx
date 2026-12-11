@@ -1,11 +1,7 @@
 # Shared competition action sprites
 
-`actions-v1.png` is the original generated flat 2D sprite sheet used by Cup and
-League. It uses white, blue and red, with actual alpha transparency. The shared
-`competition_ui_pattern` renderer keeps native aspect and applies 20% opacity
-as a partially clipped bottom-right background pattern in the New/Continue cards and Hub action cards in both modes.
-
-The image is generated and recolored with built-in image_gen. Exact generation
-and final recolor prompts are recorded in `../league/manifest.json` under
-`../competition/actions-v1.png`. Identical PNG bytes are linked by bin2o as
-`data/competition_actions_v1.bin`.
+Cup and League use a single two-by-two atlas for kits, standings, settings and saving.
+Generate it with `python art/frontdoor/build_menu_icons.py`. The same silhouettes
+appear in the match and career menus. The competition renderer crops them at the
+bottom right of its cards and applies 20% opacity. The source PNG and the embedded
+`data/competition_actions_v1.bin` contain identical bytes.

@@ -413,8 +413,9 @@ static void league_news_emit(MasterLeagueRender *ui,CompetitionFrontendState sta
   league_ui_header(ui,verts,quads);
   ml_ui_header_icon(ui,ML_HEADER_RANKING,.049f,.053f,.085f,verts,quads);
   if(selected)league_ui_logo(ui,.847f,.043f,.103f,.108f,verts,quads);
-  ml_ui_text(ui,title,.113f,.049f,.62f,.0472f,1,-1,0,1,verts,quads);
-  ml_ui_text(ui,selected ? competition_frontend_league_name() : "ONE SEASON. EVERY CONTENDER.",.113f,.114f,.61f,.0278f,2,-1,0,1,verts,quads);
+  const int show_name=selected && !general && state!=COMPETITION_FRONTEND_LEAGUE_SETTINGS;
+  ml_ui_text(ui,title,.113f,show_name ? .049f : .074f,.62f,.0472f,1,-1,0,1,verts,quads);
+  if(show_name) ml_ui_text(ui,competition_frontend_league_name(),.113f,.114f,.61f,.0278f,2,-1,0,1,verts,quads);
   if(state==COMPETITION_FRONTEND_LEAGUE_LANDING)league_ui_landing(ui,verts,quads);
   else if(state==COMPETITION_FRONTEND_LEAGUE_SETTINGS || general)league_ui_settings(ui,general,verts,quads);
   else if(state==COMPETITION_FRONTEND_LEAGUE_SLOTS)league_ui_slots(ui,verts,quads);

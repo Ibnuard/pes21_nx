@@ -309,6 +309,18 @@ a legal stoppage, only the entering player is controlled, and leaving the mode
 restores original input and cameras. An ordinary Exhibition/P2 match after
 the test is part of the hardware check.
 
+## Completed passes and hair in v161
+
+Story tracks the native completed-pass total for the created HOME member when
+the record writer processes a pass. A delayed HUD snapshot cannot lower that
+total. The active level receives quest progress when the match result commits.
+
+The character editor and match model use black for every selected hairstyle.
+The match atlas is a separate local package. To regenerate it from the compatible
+owned Mobile base PAK, run `python tools/build_mini_story_hair.py <base-pak>
+<output-dir>` and place the resulting PAK in `PesMobile/Content/Paks`. The
+builder preserves each alpha mask and keeps the original hair texture in place.
+
 ## UI assets
 
 `data/mini_story_portraits.bin` is a transparent PNG atlas made with the

@@ -205,7 +205,7 @@ class Sampler:
         self.mask=vm.alloc(16)
         vm.call('_ZNK3fox4anim6RigDef11GetFullMaskERNS0_8BoneMaskE',self.rig,self.mask)
 
-    def sample(self,gani):
+    def sample(self,gani,frame_indices=None):
         vm=self.vm
         if len(gani)<164 or struct.unpack_from('<III',gani) != (201106130,32,len(gani)):
             raise ValueError('unsupported GANI header')
@@ -218,7 +218,9 @@ class Sampler:
         size=vm.call('_ZN3fox4anim12TrackControl19GetTrackControlSizeEPKNS0_11TrackHeaderE',th)
         tc=vm.alloc(size);vm.call('_ZN3fox4anim12TrackControlC2EPKNS0_11TrackHeaderEi',tc,th,0)
         result=[]
-        for frame in range(frames):
+        timeline = range(frames)
+        for index in timeline if frame_indices is None else frame_indices:
+            frame = timeline[index]
             vm.uc.mem_write(self.p,self.default_positions);vm.uc.mem_write(self.q,self.default_rotations)
             vm.call('_ZN3fox4anim12TrackControl7SetDataEPKNS0_11TrackHeaderEff',tc,th,floats=(frame*scale,0.0))
             vm.call('_ZN3fox4anim7RigPose10UpdatePoseERKNS0_8BoneMaskEPKNS0_12TrackControlEPKNS0_6RigDefEPNS0_11RigSkeletonEj',self.pose,self.mask,tc,self.rig,self.rs,0)

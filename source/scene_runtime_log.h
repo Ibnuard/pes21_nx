@@ -47,7 +47,17 @@ static inline void scene_runtime_begin(void) {
   FILE *file=fopen("scene-runtime.log","wb");
   if (file) {
 #if PES_MINI_SOCCER_EXPERIMENT
-    fputs("FootballNX scene v160 Mini Soccer session\n",file);
+    fputs("FootballNX scene v173 Mini Soccer session\n",file);
+    fputs("exhibition v173: short pre-pose gestures; models, kits and motion in FootballNX.assets\n",file);
+    fputs("exhibition v169: HOME folded arms and AWAY hands on hips; fitted heels; flat menu icons\n",file);
+    fputs("exhibition v168: whole native hub composed at 1280x720\n",file);
+    fputs("exhibition v167: fitted ankles and staggered 720-line model targets\n",file);
+    fputs("exhibition v166: rigid pose blending, higher resolution and studio lighting\n",file);
+    fputs("exhibition v165: full player framing, compact lineups and settled pose\n",file);
+    fputs("exhibition v164: native player data ID and preview load journal\n",file);
+    fputs("exhibition v163: native kit atlas, exact face bank and skeletal animation\n",file);
+    fputs("exhibition v162: dual animated pre-match models, selected kits and live lineups\n",file);
+    fputs("mini v161: native completed-pass quest tracking and black Story hair\n",file);
     fputs("stadium v160: PES STADIUM with stock pitch and optimized Konami roof shadows\n",file);
     fputs("mini v159: native cup shootouts, shared hair color and redesigned Story screens\n",file);
     fputs("mini v158: Weekly Tournament, NX Cash upgrades and shared character catalogue\n",file);
@@ -72,8 +82,10 @@ static inline void scene_runtime_begin(void) {
     fputs("mini v133: single Match entry; Number of Player popup; 1-2 local players before team selection\n",file);
     fputs("mini v131: continuous textured outer ground; urban horizon; forward goal-kick ball with full native run-up\n",file);
 #else
-    fputs("FootballNX scene v160 session\n",file);
+    fputs("FootballNX scene v173 session\n",file);
 #endif
+    fputs("video v171: boot resolution presets and individual graphics overrides\n",file);
+    fputs("review v173: same-frame scene source across celebration camera cuts; native pause volume controls\n",file);
     fputs("menu v146: animated panel, mode cutouts and scene crossfades; Mini Soccer on main menu\n",file);
     fputs("review v145: longer high-level pressure and one native supporting presser\n",file);
     fputs("review v141: off-ball marking independent of the presser; progressive difficulty and goal-side cover\n",file);

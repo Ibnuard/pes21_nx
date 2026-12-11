@@ -463,15 +463,38 @@ static void mini_story_lab_team_update(void *self, const void *registry, void *t
   }
 }
 
-static void mini_story_lab_stats_snapshot(const void *stats) {
+static void (*story_lab_update_pass_original)(void *, void *, const void *, const void *);
+
+static const void *mini_story_lab_stats_player(const void *stats) {
   const uint32_t member = __atomic_load_n(&story_lab_member, __ATOMIC_ACQUIRE);
-  if (!mini_story_lab_active() || !__atomic_load_n(&story_lab_played, __ATOMIC_ACQUIRE) ||
-      member >= 40u || !pause_stats_player || !pause_player_data) return;
-  const void *player = pause_stats_player(stats, 0u, member);
+  if (!stats || !mini_story_lab_active() || !__atomic_load_n(&story_lab_played, __ATOMIC_ACQUIRE) ||
+      member >= 40u || !pause_stats_player || !pause_player_data) return NULL;
+  return pause_stats_player(stats, 0u, member);
+}
+
+static void mini_story_lab_snapshot_passes(const void *player) {
+  const uint32_t completed = pause_player_data(player, 0x17u, 5u);
+  uint32_t cached = __atomic_load_n(&story_lab_stats[MINI_STORY_PASSES], __ATOMIC_RELAXED);
+  while (cached < completed && !__atomic_compare_exchange_n(
+      &story_lab_stats[MINI_STORY_PASSES], &cached, completed, true,
+      __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {}
+}
+
+static void mini_story_lab_update_pass(void *record, void *stats, const void *registry, const void *event) {
+  story_lab_update_pass_original(record, stats, registry, event);
+  // Read the native total before its write copy is released. A later HUD read
+  // can still expose an older published copy, so both paths retain the maximum.
+  const void *player = mini_story_lab_stats_player(stats);
+  if (player) mini_story_lab_snapshot_passes(player);
+}
+
+static void mini_story_lab_stats_snapshot(const void *stats) {
+  const void *player = mini_story_lab_stats_player(stats);
   if (!player) return;
-  static const unsigned kinds[] = {0x32u, 0x17u, 0x11u, 0u};
-  for (unsigned i = 0u; i < MINI_STORY_ACTION_COUNT; ++i)
-    __atomic_store_n(&story_lab_stats[i], pause_player_data(player, kinds[i], 5u), __ATOMIC_RELAXED);
+  mini_story_lab_snapshot_passes(player);
+  __atomic_store_n(&story_lab_stats[MINI_STORY_TACKLES], pause_player_data(player, 0x32u, 5u), __ATOMIC_RELAXED);
+  __atomic_store_n(&story_lab_stats[MINI_STORY_SHOTS], pause_player_data(player, 0x11u, 5u), __ATOMIC_RELAXED);
+  __atomic_store_n(&story_lab_stats[MINI_STORY_GOALS], pause_player_data(player, 0u, 5u), __ATOMIC_RELAXED);
 }
 
 static void mini_story_match_result(uint32_t home_goals, uint32_t away_goals, int score_ready) {
@@ -586,6 +609,11 @@ static void mini_story_lab_install(so_module *module) {
   hook_arm64((uintptr_t)module->load_base + 0x3814300u, (uintptr_t)mini_story_lab_team_update);
   hook_arm64((uintptr_t)module->load_base + 0x3910be0u, (uintptr_t)mini_story_lab_flow_timer);
   hook_arm64((uintptr_t)module->load_base + 0x38a1850u, (uintptr_t)mini_story_lab_cursor_update);
+  if (mini_story_lab_guard(module, 0x38d4630u, 16u, 0x95b6f6d8u)) {
+    story_lab_update_pass_original = (void *)(rx + 0x67d4a18u);
+    hook_arm64((uintptr_t)module->load_base + 0x38d4630u, (uintptr_t)mini_story_lab_update_pass);
+    scene_runtime_note("mini story quest", "native completed-pass writer installed");
+  }
   if (mini_story_lab_guard(module, 0x38c9eb0u, 16u, 0xf2cb37a1u) &&
       mini_story_lab_guard(module, 0x61f04a8u, 332u, 0xafd78a06u)) {
     story_lab_member_change_original = (void *)(rx + 0x61f04a8u);

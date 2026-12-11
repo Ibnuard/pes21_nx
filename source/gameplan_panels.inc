@@ -158,42 +158,19 @@ static void editor_request_portraits(const EditorPanel *v,uint32_t side) {
 #endif
 
 /* Sprite IDs follow art/gameplan/icons-v1.json; one atlas upload per context. */
-static void editor_icon(MasterLeagueRender *ui,uint32_t id,float x,float y,float h,GLfloat *verts,int *quads) {
-  if(id>=16u)return;
-  MlDraw *d=ml_ui_draw(ui,*quads,2);if(!d)return;
-  d->texture=gl.gameplan_icons_tex;
-  static const uint16_t bounds[16][4]={
-    {39,105,305,303},
-    {410,67,604,310},
-    {663,67,858,310},
-    {947,76,1237,332},
-    {32,388,310,620},
-    {348,399,623,610},
-    {660,361,893,620},
-    {970,350,1193,624},
-    {41,661,287,885},
-    {354,633,612,900},
-    {653,673,918,903},
-    {954,666,1225,875},
-    {68,917,219,1205},
-    {406,917,557,1205},
-    {658,945,896,1183},
-    {969,938,1225,1192}};
-  const float sw=bounds[id][2]-bounds[id][0],sh=bounds[id][3]-bounds[id][1];
-  const float box=h*screen_height,iw=box*sw/fmaxf(sw,sh),ih=box*sh/fmaxf(sw,sh);
-  *quads+=emit_image_rect_uv(x*screen_width+(box-iw)*.5f,y*screen_height+(box-ih)*.5f,iw,ih,
-      bounds[id][0]/1254.f,bounds[id][1]/1254.f,bounds[id][2]/1254.f,bounds[id][3]/1254.f,verts+*quads*24);
+static void editor_icon(MasterLeagueRender *ui,uint32_t id,float x,float y,float h,int ink,GLfloat *verts,int *quads) {
+  ml_ui_symbol(ui,gl.gameplan_icons_tex,id,4,4,x,y,h,ink,1.f,verts,quads);
 }
-static void editor_portrait(MasterLeagueRender *ui,const EditorRow *r,float x,float y,float h,GLfloat *verts,int *quads) {
+static void editor_portrait(MasterLeagueRender *ui,const EditorRow *r,float x,float y,float h,int ink,GLfloat *verts,int *quads) {
   const GLuint tex=r->portrait ? gameplan_portrait_texture(r->portrait) : 0;
   if(tex)ml_ui_image(ui,tex,0,x,y,h*screen_height/screen_width,h,verts,quads);
-  else if(r->player)editor_icon(ui,15,x,y,h,verts,quads);
+  else if(r->player)editor_icon(ui,15,x,y,h,ink,verts,quads);
 }
-static void editor_foot_pair(MasterLeagueRender *ui,int left,float x,float cy,GLfloat *verts,int *quads) {
+static void editor_foot_pair(MasterLeagueRender *ui,int left,float x,float cy,int ink,GLfloat *verts,int *quads) {
   const float h=.046f,span=.029f;
   for(uint32_t foot=0;foot<2u;foot++) {
     const uint32_t before=ui->draw_count;
-    editor_icon(ui,12u+foot,x+foot*span,cy-h*.5f,h,verts,quads);
+    editor_icon(ui,12u+foot,x+foot*span,cy-h*.5f,h,ink,verts,quads);
     if(ui->draw_count>before)
       ui->draws[before].color[3]=(foot==0u)==(left!=0) ? 1.f : .20f;
   }
@@ -216,7 +193,7 @@ static void editor_preset_modal(MasterLeagueRender *ui,const EditorPanel *v,floa
   const float mh=v->step==4u ? .272f : .242f;
   const float mx=x+.025f,my=y+(h-mh)*.5f,mw=w-.050f;
   fd_rect(ui,mx,my,mw,mh,1,1,1,verts,quads);
-  editor_icon(ui,v->step==3u ? 14u : v->loading ? 10u : 9u,mx+.017f,my+.020f,.064f,verts,quads);
+  editor_icon(ui,v->step==3u ? 14u : v->loading ? 10u : 9u,mx+.017f,my+.020f,.064f,-2,verts,quads);
   const char *title=v->step==2u ? (v->loading ? "LOAD THIS PRESET?" : "OVERWRITE PRESET?")
       : v->step==3u ? (v->loading ? "PRESET LOADED" : "PRESET SAVED") : "PRESET UNAVAILABLE";
   fd_text(ui,title,mx+.065f,my+.031f,mw-.081f,.029f,-2,verts,quads);
@@ -249,7 +226,7 @@ static void editor_panel_emit(MasterLeagueRender *ui,const EditorPanel *v,
   fd_rect(ui,x,y,w,h,1,1,1,verts,quads);
   fd_art(ui,2,left,y+.012f,w-.040f,.106f,verts,quads);
   editor_icon(ui,v->setplay ? 3u : v->page==PES_PREMATCH_GAMEPLAN_PAGE_PRESET ? 9u : (v->page==PES_PREMATCH_GAMEPLAN_PAGE_FORMATION || v->page==PES_PREMATCH_GAMEPLAN_PAGE_TACTIC) ? 11u : 0u,
-      left+.010f,y+.024f,.080f,verts,quads);
+      left+.010f,y+.024f,.080f,-1,verts,quads);
   ml_ui_text(ui,v->title,left+.064f,y+.026f,w-.122f,.031f,1,-1,0,1,verts,quads);
   fd_text(ui,v->subtitle,left+.064f,y+.077f,w-.122f,.0195f,-1,verts,quads);
   const int players=v->picker && v->page!=PES_PREMATCH_GAMEPLAN_PAGE_FORMATION;
@@ -276,27 +253,27 @@ static void editor_panel_emit(MasterLeagueRender *ui,const EditorPanel *v,
     if(selected)fd_rect(ui,left,ry+.009f,.003f,row_h-.018f,.0f,.83f,.95f,verts,quads);
     const float cy=ry+row_h*.5f;
     if(players) {
-      editor_portrait(ui,r,left+.006f,cy-.026f,.052f,verts,quads);
+      editor_portrait(ui,r,left+.006f,cy-.026f,.052f,ink,verts,quads);
       if(r->player)editor_role_plate(ui,r->role,left+.039f,cy,.042f,verts,quads);
       fd_text(ui,r->label,left+.091f,fd_cap_top(cy,.023f),right-left-.217f,.023f,ink,verts,quads);
       if(r->player) {
-        if(!v->online)editor_foot_pair(ui,r->left,right-.112f,cy,verts,quads);
+        if(!v->online)editor_foot_pair(ui,r->left,right-.112f,cy,ink,verts,quads);
         char value[8];snprintf(value,sizeof(value),"%u",r->power);
         fd_center_text(ui,value,right-.036f,cy,.031f,.024f,ink,verts,quads);
       }
-      if(r->assigned)editor_icon(ui,14,left+.028f,ry+.031f,.022f,verts,quads);
+      if(r->assigned)editor_icon(ui,14,left+.028f,ry+.031f,.022f,ink,verts,quads);
     }else if(roles) {
-      editor_icon(ui,r->icon,left+.005f,cy-.020f,.040f,verts,quads);
+      editor_icon(ui,r->icon,left+.005f,cy-.020f,.040f,ink,verts,quads);
       fd_text(ui,r->label,left+.033f,fd_cap_top(cy,.0188f),.163f,.0188f,ink,verts,quads);
-      editor_portrait(ui,r,left+.200f,cy-.022f,.044f,verts,quads);
+      editor_portrait(ui,r,left+.200f,cy-.022f,.044f,ink,verts,quads);
       fd_text(ui,r->value,left+.233f,fd_cap_top(cy,.021f),right-left-.288f,.021f,ink,verts,quads);
       if(r->player)editor_role_plate(ui,r->role,right-.043f,cy,.038f,verts,quads);
     }else {
       const float ih=v->picker ? .051f : .072f;
-      editor_icon(ui,r->icon,left+.012f,cy-ih*.5f,ih,verts,quads);
+      editor_icon(ui,r->icon,left+.012f,cy-ih*.5f,ih,ink,verts,quads);
       fd_text(ui,r->label,left+.065f,ry+.015f,w-.139f,.025f,ink,verts,quads);
       if(r->value[0])fd_text(ui,r->value,left+.065f,ry+.060f,w-.139f,.022f,ink,verts,quads);
-      if(r->assigned)editor_icon(ui,14,right-.035f,cy-.020f,.040f,verts,quads);
+      if(r->assigned)editor_icon(ui,14,right-.035f,cy-.020f,.040f,ink,verts,quads);
     }
   }
   if(v->total>v->count && v->total) {

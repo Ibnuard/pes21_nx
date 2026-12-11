@@ -7,6 +7,7 @@ import pytest
 
 from test_gameplan_editor import function
 from test_result_flow import build_and_run
+from pause_audio_test_support import AUDIO_SUPPORT
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -40,7 +41,7 @@ static uint32_t pause_camera_dynamic_wide_custom, pause_camera_stadium_v2;
 static uint32_t pause_camera_saved_dynamic_wide_custom, pause_camera_saved_stadium_v2;
 static uint32_t pause_camera_saved_valid, pause_camera_revision;
 static unsigned char pause_camera_saved_settings[15];
-static uint32_t pause_settings_radar, pause_settings_chant=1, pause_settings_commentary=1;
+static uint32_t pause_settings_radar, pause_settings_chant=1;
 static uint32_t pause_settings_show_replay=1, pause_settings_show_nameplate=1;
 static unsigned char manager[80], resident[0x18400];
 static void *get_manager(void) { return manager; }
@@ -61,10 +62,9 @@ static void pause_settings_toggle_next_target(void) {
 static void pause_settings_toggle_replay(void) {
   ++replay_calls; pause_settings_show_replay=!pause_settings_show_replay;
 }
-static void set_volume(uint32_t kind,float value) {
-  ++volume_calls; volume_kind=kind; volume_value=value;
+static int32_t set_volume(uint32_t kind,float value) {
+  ++volume_calls; volume_kind=kind; volume_value=value; return 0;
 }
-static void (*pause_settings_volume)(uint32_t,float)=set_volume;
 static int mini_soccer_presentation_sync(uint32_t enabled) { ++chant_calls; return 1; }
 static void pause_settings_apply_camera(void *window) {
   ++camera_calls; applied_type=pause_settings_tmpdb_camera(NULL)[0];
@@ -84,6 +84,7 @@ static void (*match_pause_camera_footer)(void*,uint32_t);
 static uint64_t armGetSystemTick(void) { return 100; }
 '''
     names = (
+        "pause_settings_general_index", "pes_controller_pause_settings_editable",
         "pes_controller_pause_settings_count", "pes_controller_pause_settings_label",
         "pause_settings_resident_work", "pause_settings_tmpdb_system",
         "pause_settings_tmpdb_camera", "pause_settings_camera_field",
@@ -103,28 +104,36 @@ int main(void) {
   void *resident_ptr=resident;
   memcpy(manager+72,&resident_ptr,sizeof(resident_ptr));
   const char *labels[]={"RADAR","GAME SPEED","NEXT TARGET INDICATOR",
-                        "SHOW NAME PLATE","SHOW REPLAY","COMMENTARY"};
-  const char *before[]={"OFF","0","ON","ON","ON","ON"};
-  const char *after[]={"ON","+1","OFF","OFF","OFF","OFF"};
+                        "SHOW NAME PLATE","SHOW REPLAY","COMMENTARY VOLUME",
+                        "MATCH SFX VOLUME","MENU SFX VOLUME","MUSIC VOLUME"};
+  const char *before[]={"OFF","0","ON","ON","ON","100%","100%","100%","100%"};
+  const char *after[]={"ON","+1","OFF","OFF","OFF"};
   const uint32_t actions[]={PES_PAUSE_INPUT_LEFT,PES_PAUSE_INPUT_RIGHT,PES_PAUSE_INPUT_DECIDE};
   mini=1; pause_settings_page=PAUSE_SETTINGS_PAGE_GENERAL;
-  assert(pes_controller_pause_settings_count()==6);
-  for(unsigned p=0;p<2;++p) for(unsigned a=0;a<3;++a) for(unsigned row=0;row<6;++row) {
-    pause_settings_radar=0; pause_settings_chant=p; pause_settings_commentary=1;
+  assert(pes_controller_pause_settings_count()==9);
+  for(unsigned p=0;p<2;++p) for(unsigned a=0;a<3;++a) for(unsigned row=0;row<9;++row) {
+    pause_settings_radar=0; pause_settings_chant=p;
+    pause_audio_test_reset();
     pause_settings_tmpdb_system()[0x14]=2; resident[0x47]=0;
     pause_settings_show_nameplate=pause_settings_show_replay=1;
     speed_calls=target_calls=replay_calls=volume_calls=chant_calls=log_calls=0;
     pause_settings_focus=row;
-    for(unsigned i=0;i<6;++i) {
+    for(unsigned i=0;i<9;++i) {
       assert(!strcmp(pes_controller_pause_settings_label(i),labels[i]));
       assert(!strcmp(pes_controller_pause_settings_value(i),before[i]));
     }
     input(actions[a]);
-    for(unsigned i=0;i<6;++i)
-      assert(!strcmp(pes_controller_pause_settings_value(i),i==row?after[i]:before[i]));
-    assert(pause_settings_chant==p && chant_calls==0);
-    assert(volume_calls==(row==5));
-    if(row==5) assert(volume_kind==2 && volume_value==0.0f);
+    const char *changed = row < 5 ? after[row] : a == 0 ? "90%" : a == 1 ? "100%" : "0%";
+    const unsigned adjusted = a != 1;
+    for(unsigned i=0;i<9;++i)
+      assert(!strcmp(pes_controller_pause_settings_value(i),i==row?changed:before[i]));
+    assert(pause_settings_chant==p && chant_calls==(row==6 && adjusted));
+    assert(volume_calls==(row>=5 && adjusted));
+    if(row>=5 && adjusted) {
+      const unsigned kinds[]={2,3,0,1};
+      assert(volume_kind==kinds[row-5]);
+      assert(fabsf(volume_value-(a==0?.9f:0.f))<.0001f);
+    }
     assert(speed_calls==(row==1) && target_calls==(row==2) && replay_calls==(row==4));
 #ifdef PERF_TRACE
     assert(log_calls==1 && strstr(last_log,labels[row]));
@@ -137,8 +146,15 @@ int main(void) {
   const unsigned locked_radar=pause_settings_radar;
   input(PES_PAUSE_INPUT_DECIDE);
   assert(pause_settings_radar==locked_radar);
+  for(unsigned i=0;i<5;++i) assert(!pes_controller_pause_settings_editable(i));
+  for(unsigned i=5;i<9;++i) assert(pes_controller_pause_settings_editable(i));
+  pause_audio_test_reset();
+  pause_settings_focus=5;
+  input(PES_PAUSE_INPUT_LEFT);
+  assert(!strcmp(pes_controller_pause_settings_value(5),"90%"));
+  assert(saved_kind==3 && volume_kind==2);
   story_settings_locked=0;
-  for(unsigned i=6;i<9;++i) {
+  for(unsigned i=9;i<12;++i) {
     assert(!strcmp(pes_controller_pause_settings_label(i),""));
     assert(!strcmp(pes_controller_pause_settings_value(i),""));
     unsigned calls=volume_calls, chants=chant_calls;
@@ -146,9 +162,9 @@ int main(void) {
     assert(volume_calls==calls && chant_calls==chants);
   }
   pause_settings_focus=0;
-  input(PES_PAUSE_INPUT_UP); assert(pause_settings_focus==5);
+  input(PES_PAUSE_INPUT_UP); assert(pause_settings_focus==8);
   input(PES_PAUSE_INPUT_DOWN); assert(pause_settings_focus==0);
-  pause_settings_focus=6; input(0); assert(pause_settings_focus==0);
+  pause_settings_focus=9; input(0); assert(pause_settings_focus==0);
 
   // Keep every ordinary preset across Mini, including the custom FootballNX one.
   const unsigned count=sizeof(pause_camera_presets)/sizeof(pause_camera_presets[0]);
@@ -203,11 +219,11 @@ int main(void) {
     available=0; assert(match_pause_camera_page((void*)9,&available)==preset && available==count);
   }
   mini=0; pause_settings_page=PAUSE_SETTINGS_PAGE_GENERAL;
-  assert(pes_controller_pause_settings_count()==7);
+  assert(pes_controller_pause_settings_count()==10);
   assert(!strcmp(pes_controller_pause_settings_label(5),"CHANT SFX"));
-  assert(!strcmp(pes_controller_pause_settings_label(6),"COMMENTARY"));
+  assert(!strcmp(pes_controller_pause_settings_label(6),"COMMENTARY VOLUME"));
   return 0;
 }
 '''
     build_and_run(compiler, ("#define PERF_TRACE\n" if profiling else "")
-                  + constants + "\n" + pages + stub + presets + functions + body)
+                  + constants + "\n" + pages + stub + AUDIO_SUPPORT + presets + functions + body)

@@ -88,14 +88,13 @@ static void competition_ui_pattern(MasterLeagueRender *ui,uint32_t sprite,float 
     GLfloat *verts,int *quads) {
   /* Corner watermark: keep native aspect, sink part of the sprite below/right
    * of the card, and clip its UVs to the body before text and buttons render. */
-  static const float region[4][4]={{31,207,637,382},{727,100,526,512},{108,671,481,474},{787,700,425,445}};
-  const float *r=region[sprite%4u];const float aspect=r[2]/r[3];
+  const float aspect=1.f;
   const float iw=fminf(w*.70f,fminf(.22f,h*1.75f)*screen_height*aspect/screen_width);
   const float ih=iw*screen_width/aspect/screen_height;
   const float ix=x+w-iw*.78f,iy=y+h-ih*.58f;
   const float cx=fmaxf(x,ix),cy=fmaxf(y,iy),cw=x+w-cx,ch=y+h-cy;
-  const float u=(r[0]+(cx-ix)/iw*r[2])/1295.f,v=(r[1]+(cy-iy)/ih*r[3])/1215.f;
-  const float uw=cw/iw*r[2]/1295.f,vh=ch/ih*r[3]/1215.f;
+  const float u=((sprite%2u)+(cx-ix)/iw)*.5f,v=((sprite/2u)+(cy-iy)/ih)*.5f;
+  const float uw=cw/iw*.5f,vh=ch/ih*.5f;
   MlDraw *d=ml_ui_draw(ui,*quads,2);if(!d)return;d->texture=gl.competition_actions_tex;d->color[3]=.20f;
   d->uv[0]=u;d->uv[1]=v;d->uv[2]=uw;d->uv[3]=vh;
   d->round=(RoundedRectStyle){cw*screen_width,ch*screen_height,8.f};
@@ -395,8 +394,9 @@ static void cup_news_emit(MasterLeagueRender *ui,CompetitionFrontendState state,
   ml_ui_art(ui,0,.03f,.03f,.94f,.133f,verts,quads);
   ml_ui_header_icon(ui,ML_HEADER_TROPHY,.049f,.053f,.085f,verts,quads);
   if(selected_cup)cup_ui_logo(ui,.854f,.043f,.096f,.108f,verts,quads);
-  ml_ui_text(ui,title,.113f,.049f,.56f,.0472f,1,-1,0,1,verts,quads);
-  ml_ui_text(ui,selected_cup ? competition_frontend_cup_name() : "ONE CUP. EVERY PLAYER.",.113f,.114f,.59f,.0278f,2,-1,0,1,verts,quads);
+  const int show_name=selected_cup && !general && state!=COMPETITION_FRONTEND_CUP_SETTINGS;
+  ml_ui_text(ui,title,.113f,show_name ? .049f : .074f,.56f,.0472f,1,-1,0,1,verts,quads);
+  if(show_name) ml_ui_text(ui,competition_frontend_cup_name(),.113f,.114f,.59f,.0278f,2,-1,0,1,verts,quads);
   if(state==COMPETITION_FRONTEND_CUP_LANDING)cup_ui_landing(ui,verts,quads);
   else if(state==COMPETITION_FRONTEND_CUP_SETTINGS || general)cup_ui_settings(ui,general,verts,quads);
   else if(state==COMPETITION_FRONTEND_CUP_SLOTS)cup_ui_slots(ui,verts,quads);

@@ -2,6 +2,7 @@
 #include "match_preferences.h"
 #include "mini_soccer.h"
 #include "mini_soccer_player_preview.h"
+#include "exhibition_hub_preview.h"
 #include "loading_popup.h"
 /* overlay.c -- small FPS counter drawn over the game's output
  *
@@ -52,6 +53,7 @@
 #include "ue4_hooks.h"
 #include "corner_tactics.h"
 #include "util.h"
+
 
 #ifndef GL_SAMPLER_BINDING
 #define GL_SAMPLER_BINDING 0x8919
@@ -1343,18 +1345,20 @@ static GLuint switch_button_texture(const char *key) {
   return 0;
 }
 
+#include "exhibition_hub_render.inc"
+
 #if PES_MINI_SOCCER_EXPERIMENT
 static GLuint prepare_mini_story_model(const MiniStoryPlayer *profile, MiniPreviewFraming framing) {
   static MiniPlayerPreview model;
   static int attempted;
   if (!attempted) {
     attempted = 1;
-    const int loaded = mini_player_preview_load(&model, "StoryPreview/player.mesh");
+    const int loaded = mini_player_preview_load(&model, MINI_PREVIEW_MESH_PATH);
     if (loaded) competition_frontend_story_appearance_catalog(model.faces, model.hairstyles);
     scene_runtime_note("mini story preview", loaded ?
         "stock PES model ready in character editor" : "local model file missing or invalid");
   }
-  if (!model.file) return 0;
+  if (!model.bank.file) return 0;
 
   const uint32_t appearance = (uint32_t)profile->face | (uint32_t)profile->hair << 8 |
       (uint32_t)profile->height << 16 | (uint32_t)profile->weight << 24 | (uint32_t)framing << 31;
@@ -2825,6 +2829,31 @@ static void overlay_render(void) {
   memset(&corner_ui,0,sizeof(corner_ui));
   static FrontdoorMenuMotion frontdoor_menu_motion;
   static FrontdoorPage last_menu_motion_page;
+  uint64_t hub_keys[2]={0};
+  HubModel *hub_assets[2]={0};
+  const int exhibition_preview = frontdoor_page==FD_HUB && pes_controller_exhibition_hub_preview();
+  const uint64_t hub_now = exhibition_preview ? armTicksToNs(armGetSystemTick()) : 0u;
+  const int exhibition_preview_session=custom_2p_prematch_hub_raw && pes_controller_exhibition_hub_preview();
+  static int was_exhibition_preview_session;
+  static EGLContext hub_context;
+  static uint32_t hub_context_epoch, hub_epoch;
+  const EGLContext active_hub_context = exhibition_preview ? eglGetCurrentContext() : EGL_NO_CONTEXT;
+  if (exhibition_preview) {
+    const uint32_t epoch = __atomic_load_n(&overlay_context_epoch,__ATOMIC_ACQUIRE);
+    if (epoch != hub_context_epoch || active_hub_context != hub_context) ++hub_epoch;
+    hub_context=active_hub_context;
+    hub_context_epoch=epoch;
+    __atomic_store_n(&overlay_preview_context,(uintptr_t)hub_context,__ATOMIC_RELEASE);
+  }
+  uint32_t hub_rows[2]={11u,11u};
+  if (exhibition_preview)
+    for (unsigned side=0;side<2u;++side)
+      hub_keys[side]=pes_controller_exhibition_hub_preview_key(side,&hub_rows[side]);
+  if (exhibition_preview || (was_exhibition_preview_session && !exhibition_preview_session))
+    hub_model_request(hub_keys,hub_epoch,hub_assets);
+  was_exhibition_preview_session=exhibition_preview_session;
+  if (!exhibition_preview)
+    for (unsigned side=0;side<2u;++side) { hub_model_free(hub_assets[side]); hub_assets[side]=NULL; }
   if (frontdoor_page==FD_NONE) last_menu_motion_page=FD_NONE;
   if (frontdoor_page!=FD_NONE) {
     FrontdoorView view;
@@ -2833,6 +2862,13 @@ static void overlay_render(void) {
         frontdoor_page==FD_TITLE ? title_portrait_current : main_menu_portrait_transition.current,
         frontdoor_page==FD_TITLE ? title_portrait_mix : custom_main_menu_mix,
         team_selector_confirm_progress);
+    view.exhibition_preview=exhibition_preview;
+    if (exhibition_preview && active_hub_context==hub_gl.context && hub_epoch==hub_gl.epoch)
+      for (unsigned side=0;side<2u;++side) {
+        view.hub_model_row[side]=hub_rows[side];
+        const HubModelGl *gpu=&hub_gl.side[side];
+        if (gpu->drawn && gpu->key==hub_keys[side]) view.hub_model[side]=gpu->image;
+      }
     view.motion_phase=(float)(armTicksToNs(armGetSystemTick())%6000000000ULL)/6000000000.f;
     static MiniStoryPage story_motion_page;
     static uint64_t story_motion_start;
@@ -7158,9 +7194,6 @@ static void overlay_render(void) {
   } else if (custom_hub_settings_popup) {
     // Cup and match settings share one viewport, row geometry, value capsule,
     // arrow pair, and scrollbar. Only their data sources differ.
-    const int locked_settings = pause_settings_popup
-        ? pes_controller_story_pause_settings_locked()
-        : custom_settings_popup && pes_controller_story_gameplan_locked();
     const uint32_t item_count = cup_settings_popup
                                     ? competition_frontend_cup_setting_count()
                                 : cup_general_popup
@@ -7179,6 +7212,9 @@ static void overlay_render(void) {
                            : pause_settings_popup
                                ? pes_controller_pause_settings_focus()
                                : pes_controller_custom_match_settings_focus();
+    const int locked_settings = pause_settings_popup
+        ? !pes_controller_pause_settings_editable(focus)
+        : custom_settings_popup && pes_controller_story_gameplan_locked();
     uint32_t start_index = 0;
     if (focus >= visible_count) {
       start_index = focus - visible_count + 1u;
@@ -7281,7 +7317,10 @@ static void overlay_render(void) {
     }
     const float arrow_w = 0.007f * (float)screen_width;
     const float arrow_h = 0.012f * (float)screen_height;
-    for (uint32_t slot = 0; !locked_settings && slot < visible_count; slot++) {
+    for (uint32_t slot = 0; slot < visible_count; slot++) {
+      if (pause_settings_popup ? !pes_controller_pause_settings_editable(start_index + slot)
+                               : locked_settings)
+        continue;
       if (cup_settings_popup && league_settings_popup &&
           start_index + slot == 2u &&
           competition_frontend_league_catalog_index() != FL26_LEAGUE_CUSTOM_INDEX)
@@ -8684,7 +8723,7 @@ static void overlay_render(void) {
     quads += line_quads;
   } else if (custom_settings_popup || custom_video_settings_popup) {
     const uint32_t item_count = custom_video_settings_popup
-                                    ? pes_controller_custom_video_settings_count()
+                                    ? VIDEO_VISIBLE_ROWS
                                     : pes_controller_custom_match_settings_count();
     const float panel_x = 0.17f *
                           (float)screen_width;
@@ -8692,7 +8731,7 @@ static void overlay_render(void) {
                           (float)screen_height;
     const float panel_w = 0.66f *
                           (float)screen_width;
-    const float panel_h = (custom_video_settings_popup ? 0.70f : 0.84f) *
+    const float panel_h = (custom_video_settings_popup ? 0.74f : 0.84f) *
                           (float)screen_height;
     const float panel_radius = 0.025f * (float)screen_height;
     const float header_h = (custom_video_settings_popup ? 0.125f : 0.115f) *
@@ -8703,13 +8742,13 @@ static void overlay_render(void) {
     const float row_x = panel_x + 0.030f * (float)screen_width;
     const float row_w = panel_w - 0.060f * (float)screen_width;
     const float row_y0 =
-        (custom_video_settings_popup ? 0.265f : PES_MATCH_SETTINGS_ROW_Y) *
+        (custom_video_settings_popup ? video_rows_top(VIDEO_VISIBLE_ROWS) : PES_MATCH_SETTINGS_ROW_Y) *
         (float)screen_height;
     const float row_h =
         (custom_video_settings_popup ? 0.078f : 0.090f) *
         (float)screen_height;
     const float row_step =
-        (custom_video_settings_popup ? 0.105f : PES_MATCH_SETTINGS_ROW_STEP) *
+        (custom_video_settings_popup ? 0.090f : PES_MATCH_SETTINGS_ROW_STEP) *
         (float)screen_height;
     const float selector_inset = 0.006f * (float)screen_height;
     const float value_w = (custom_video_settings_popup ? 0.205f : 0.200f) *
@@ -8720,9 +8759,11 @@ static void overlay_render(void) {
         panel_x + panel_w -
         (custom_video_settings_popup ? 0.070f : 0.035f) *
             (float)screen_width - value_w;
-    const uint32_t focus = custom_video_settings_popup
+    const uint32_t focused_row = custom_video_settings_popup
                                ? pes_controller_custom_video_settings_focus()
                                : pes_controller_custom_match_settings_focus();
+    const uint32_t first_row = custom_video_settings_popup ? video_first_row(focused_row) : 0;
+    const uint32_t focus = focused_row - first_row;
     const float button_margin =
         (custom_video_settings_popup ? 0.025f : 0.035f) *
         (float)screen_width;
@@ -8882,7 +8923,7 @@ static void overlay_render(void) {
     quads += line_quads;
     for (uint32_t item = 0; item < item_count; item++) {
       const char *label = custom_video_settings_popup
-                              ? pes_controller_custom_video_settings_label(item)
+                              ? pes_controller_custom_video_settings_label(first_row + item)
                               : pes_controller_custom_match_settings_label(item);
       const float y = row_y0 + row_step * (float)item +
                       (row_h - text_gh) * 0.5f;
@@ -8896,7 +8937,7 @@ static void overlay_render(void) {
     custom_white_text_first_quad = quads;
     for (uint32_t item = 0; item < item_count; item++) {
       const char *value = custom_video_settings_popup
-                              ? pes_controller_custom_video_settings_value(item)
+                              ? pes_controller_custom_video_settings_value(first_row + item)
                               : pes_controller_custom_match_settings_value(item);
       const int value_len = (int)strlen(value);
       const float value_y = row_y0 + row_step * (float)item +
@@ -10225,12 +10266,16 @@ static void overlay_render(void) {
         &corner_views[pad],progress,verts,&quads);
   }
 overlay_geometry_ready:
-  if (!quads)
+  if (!quads) {
+    for (unsigned side=0;side<2u;++side) hub_model_free(hub_assets[side]);
     return;
+  }
 
   GLint prev_vertex_array;
-  if (!overlay_vertex_begin(gl.vbo, gl.loc_pos, gl.loc_uv, &prev_vertex_array))
+  if (!overlay_vertex_begin(gl.vbo, gl.loc_pos, gl.loc_uv, &prev_vertex_array)) {
+    for (unsigned side=0;side<2u;++side) hub_model_free(hub_assets[side]);
     return;
+  }
 
   GLint prev_fb, prev_prog, prev_active, prev_tex0, prev_sampler = 0;
   GLint prev_array_buf, prev_viewport[4];
@@ -10274,6 +10319,8 @@ overlay_geometry_ready:
   glEnable(GL_BLEND);
   glBlendEquation(GL_FUNC_ADD);
   glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  if (exhibition_preview) hub_preview_gl(hub_keys,hub_assets,hub_now,hub_epoch);
+  for (unsigned side=0;side<2u;++side) hub_model_free(hub_assets[side]);
   // upload into our own VBO: the engine only ever draws from buffer objects,
   // so mesa/nouveau's client-array streaming path is untested here and wedges
   // the GPU channel. Matching the engine's pattern avoids it.
@@ -10282,15 +10329,8 @@ overlay_geometry_ready:
   NxLoadingView loading_view;nx_loading_snapshot(&loading_view);
   nx_loading_emit(&loading_ui,&loading_view,armTicksToNs(armGetSystemTick())/1000000u,verts,&quads);
   glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)quads * 24 * sizeof(GLfloat), verts, GL_DYNAMIC_DRAW);
-  // The game can render the swap surface through a fixed 1024x576 backbuffer
-  // even when pes21_nx.cfg advertises a 1280x720 window. Using the configured
-  // dimensions here made the overlay viewport 1.25x larger than the actual
-  // target, which clipped the right custom page and enlarged the left one.
-  // Keep the native viewport that was active at the frame boundary; our NDC
-  // geometry remains resolution-independent and is then composed at the same
-  // scale as the scene.
-  glViewport(prev_viewport[0], prev_viewport[1], prev_viewport[2],
-             prev_viewport[3]);
+  // Overlay and native scene share the display dimensions selected at boot.
+  glViewport(0, 0, screen_width, screen_height);
 #if defined(DEBUG_LOG) && DEBUG_LOG
   static int overlay_viewport_logged;
   if (!overlay_viewport_logged &&
@@ -12248,7 +12288,27 @@ overlay_restore:
   glViewport(prev_viewport[0], prev_viewport[1], prev_viewport[2], prev_viewport[3]);
 }
 
-unsigned int eglSwapBuffersHook(void *display, void *surface) {
-  overlay_render();
-  return eglSwapBuffers((EGLDisplay)display, (EGLSurface)surface);
+unsigned int eglSwapBuffersHook(void *display, void *surface, NWindow *window) {
+  const EGLDisplay egl_display = (EGLDisplay)display;
+  const EGLSurface egl_surface = (EGLSurface)surface;
+  if (eglGetCurrentSurface(EGL_DRAW) == egl_surface)
+    overlay_render();
+
+  const EGLBoolean presented = eglSwapBuffers(egl_display, egl_surface);
+  if (window && presented) {
+    static _Thread_local EGLSurface logged_surface;
+    if (logged_surface != egl_surface) {
+      EGLint egl_width = 0, egl_height = 0;
+      u32 width = 0, height = 0;
+      nwindowGetDimensions(window, &width, &height);
+      eglQuerySurface(egl_display, egl_surface, EGL_WIDTH, &egl_width);
+      eglQuerySurface(egl_display, egl_surface, EGL_HEIGHT, &egl_height);
+      char message[120];
+      snprintf(message, sizeof(message), "v172 target=%dx%d buffer=%ux%u EGL=%dx%d",
+               screen_width, screen_height, width, height, egl_width, egl_height);
+      scene_runtime_note("match display", message);
+      logged_surface = egl_surface;
+    }
+  }
+  return presented;
 }

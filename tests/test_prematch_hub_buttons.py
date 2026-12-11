@@ -20,6 +20,7 @@ class HubButtonTests(unittest.TestCase):
         drawing = overlay[start:overlay.index("    use_rounded_rect(&custom_back_button_style)", start)]
         source = r'''
 #include <assert.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <math.h>
 enum { GL_TRIANGLES, FNX_BUTTON_FRAME, FNX_BUTTON_FILL, FNX_BUTTON_GLOSS };

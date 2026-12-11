@@ -25,7 +25,7 @@ class CameraChoiceTests(unittest.TestCase):
             'pause_settings_resident_work', 'pause_settings_tmpdb_camera',
             'pause_settings_capture_camera', 'pause_settings_prepare_match_camera',
             'pause_settings_restore_camera', 'pause_settings_cycle_camera',
-            'pes_controller_pause_settings_value'))
+            'pause_settings_general_index', 'pes_controller_pause_settings_value'))
         build_and_run(compiler, r'''
 #include <assert.h>
 #include <stdint.h>
@@ -42,7 +42,8 @@ static unsigned char pause_camera_saved_settings[15];
 static unsigned char manager[80], resident[0x18400];
 static uint32_t pause_settings_radar, pause_settings_show_replay;
 static uint32_t pause_settings_show_nameplate;
-static uint32_t pause_settings_chant, pause_settings_commentary;
+static uint32_t pause_settings_chant;
+static const char *pause_audio_value(unsigned option) { return ""; }
 static uint32_t available=1, apply_calls;
 static void *get_manager(void) { return available ? manager : NULL; }
 static void *(*exhibition_tmpdb_manager_get_instance)(void)=get_manager;

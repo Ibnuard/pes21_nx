@@ -80,6 +80,8 @@ void reset_probe(void) {
   mini_presentation_chant_preference=1;
   mini_presentation_audio_valid=0;
   mini_presentation_audio_mini=0;
+  mini_presentation_saved_field_gain=0;
+  mini_presentation_refresh_sound=0;
   mini_presentation_category_native=category;
   mini_presentation_category_volume=test_category_pipeline;
   mini_presentation_match_audio_init_original=init_audio;
@@ -153,6 +155,29 @@ def test_chant_only_writes_crowd_bus_and_deduplicates(adapter):
     for _ in range(90):
         assert adapter.mini_soccer_presentation_sync(0) == 1
     assert scalar(adapter, "calls").value == 1
+
+
+def test_crowd_uses_saved_match_volume_across_mini_entry_and_restore(adapter):
+    adapter.reset_probe()
+    saved_gain = ctypes.c_float(.35)
+    callback = ctypes.CFUNCTYPE(ctypes.c_float)(lambda: saved_gain.value)
+    scalar(adapter, "mini_presentation_saved_field_gain", ctypes.c_void_p).value = ctypes.cast(
+        callback, ctypes.c_void_p).value
+    assert adapter.mini_soccer_presentation_sync(1) == 1
+    assert last_audio_call(adapter)[1] == pytest.approx(.35)
+    saved_gain.value = .6
+    assert adapter.mini_soccer_presentation_sync(1) == 1
+    assert last_audio_call(adapter)[1] == pytest.approx(.6)
+    adapter.set_active(1)
+    assert adapter.mini_soccer_presentation_sync(1) == 1
+    assert last_audio_call(adapter) == ("OptVol_Crowd", 0.)
+    adapter.set_active(0)
+    assert adapter.mini_soccer_presentation_sync(1) == 1
+    assert last_audio_call(adapter)[1] == pytest.approx(.6)
+    saved_gain.value = 0.
+    assert adapter.mini_soccer_presentation_sync(1) == 1
+    assert last_audio_call(adapter) == ("OptVol_Crowd", 0.)
+    adapter.reset_probe()
 
 
 @pytest.mark.parametrize("preference", [0, 1])

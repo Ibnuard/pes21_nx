@@ -33,6 +33,8 @@ static void main_menu_activate_story_match(void);
 #endif
 #include "scoreboard_aggregate_policy.h"
 #include "prematch_kit_navigation.h"
+#include "exhibition_hub_preview.h"
+#include "mini_soccer_player_preview.h"
 #include "master_league_frontend.h"
 #include "manager_league_dummy.h"
 #include "manager_league_client.h"
@@ -172,6 +174,7 @@ static _Alignas(4) uint32_t stadium_shadow_budget_requested;
 /* Updated by the existing game-thread CVar check. No render-thread query. */
 static _Alignas(4) uint32_t stadium_shadow_observed = UINT32_MAX;
 static void stadium_shadow_budget_tick(void);
+static void video_native_tick(void);
 
 static StadiumRoofProxies stadium_roof_proxies;
 static uintptr_t stadium_roof_proxy_vtable;
@@ -1371,6 +1374,7 @@ typedef struct {
   uint32_t member_id;
   uint32_t overall;
   uint32_t portrait_id;
+  uint32_t preview_player_id;
   uint32_t shot_power;
   uint8_t preferred_foot;
   uint8_t starting;
@@ -1703,7 +1707,7 @@ enum {
 };
 static _Alignas(4) uint32_t pause_settings_page = PAUSE_SETTINGS_PAGE_GENERAL;
 static uint32_t pause_settings_radar = 0;
-static uint32_t pause_settings_chant = 1, pause_settings_commentary = 1;
+static uint32_t pause_settings_chant = 1;
 static _Alignas(4) uint32_t pause_camera_saved_valid;
 static unsigned char pause_camera_saved_settings[15];
 static _Alignas(4) uint32_t pause_camera_dynamic_wide_custom;
@@ -1712,8 +1716,8 @@ static _Alignas(4) uint32_t pause_camera_stadium_v2;
 static uint32_t pause_camera_saved_stadium_v2;
 static _Alignas(4) uint32_t pause_camera_revision;
 static void pause_settings_prepare_match_camera(void);
-static void (*pause_settings_volume)(uint32_t kind, float volume);
 static int mini_soccer_presentation_sync(uint32_t chant_enabled);
+#include "pause_audio_settings.inc"
 static void mini_soccer_audio_scene_tick(uint64_t now_ms);
 static uint32_t (*pause_radar_update_original)(void *radar);
 static void *pause_radar_initialized_object;
@@ -2093,11 +2097,26 @@ int pes_controller_game_speed_debug(PesGameSpeedDebug *snapshot) {
 }
 
 uint32_t pes_controller_pause_settings_focus(void) { return pause_settings_focus; }
+static uint32_t pause_settings_general_index(uint32_t index) {
+  if (index >= 10u) return UINT32_MAX;
+#if PES_MINI_SOCCER_EXPERIMENT
+  if (mini_soccer_active() && index >= 5u) ++index;
+#endif
+  return index < 10u ? index : UINT32_MAX;
+}
+
+int pes_controller_pause_settings_editable(uint32_t index) {
+  if (__atomic_load_n(&pause_settings_page, __ATOMIC_ACQUIRE) == PAUSE_SETTINGS_PAGE_CAMERA)
+    return !mini_soccer_active();
+  const uint32_t row = pause_settings_general_index(index);
+  return row < 10u && (row >= 5u || !pes_controller_story_pause_settings_locked());
+}
+
 uint32_t pes_controller_pause_settings_count(void) {
 #if PES_MINI_SOCCER_EXPERIMENT
   if (mini_soccer_active())
     return __atomic_load_n(&pause_settings_page, __ATOMIC_ACQUIRE) ==
-        PAUSE_SETTINGS_PAGE_CAMERA ? 1u : 6u;
+        PAUSE_SETTINGS_PAGE_CAMERA ? 1u : 9u;
 #endif
   return __atomic_load_n(&pause_settings_page, __ATOMIC_ACQUIRE) ==
                  PAUSE_SETTINGS_PAGE_CAMERA
@@ -2105,10 +2124,9 @@ uint32_t pes_controller_pause_settings_count(void) {
                                  __ATOMIC_ACQUIRE) ||
                 __atomic_load_n(&pause_camera_stadium_v2,
                                  __ATOMIC_ACQUIRE) ? 1u : 4u)
-             : 7u;
+             : 10u;
 }
 const char *pes_controller_pause_settings_title(void) {
-  if (pes_controller_story_pause_settings_locked()) return "GENERAL SETTINGS LOCKED";
   return __atomic_load_n(&pause_settings_page, __ATOMIC_ACQUIRE) ==
                  PAUSE_SETTINGS_PAGE_CAMERA
              ? "CAMERA SETTINGS"
@@ -2117,20 +2135,16 @@ const char *pes_controller_pause_settings_title(void) {
 const char *pes_controller_pause_settings_label(uint32_t index) {
   static const char *const general[] = {
       "RADAR", "GAME SPEED", "NEXT TARGET INDICATOR",
-      "SHOW NAME PLATE", "SHOW REPLAY", "CHANT SFX", "COMMENTARY"};
+      "SHOW NAME PLATE", "SHOW REPLAY", "CHANT SFX"};
   static const char *const camera[] = {
       "CAMERA TYPE", "CAMERA HEIGHT", "CAMERA DISTANCE", "CAMERA ANGLE"};
   const uint32_t page = __atomic_load_n(&pause_settings_page,
                                          __ATOMIC_ACQUIRE);
   if (page == PAUSE_SETTINGS_PAGE_CAMERA)
     return index < 4u ? camera[index] : "";
-#if PES_MINI_SOCCER_EXPERIMENT
-  if (mini_soccer_active()) {
-    if (index >= 6u) return "";
-    if (index == 5u) index = 6u;
-  }
-#endif
-  return index < 7u ? general[index] : "";
+  index = pause_settings_general_index(index);
+  if (index < 6u) return general[index];
+  return index < 10u ? pause_audio_options[index - 6u].label : "";
 }
 static _Alignas(4) uint32_t match_gameplan_pause_route;
 static _Alignas(4) uint32_t match_result_input_action;
@@ -5288,6 +5302,56 @@ static const char *exhibition_team_name(uint32_t team_id) {
   return exhibition_team_catalog_name(team_id);
 }
 
+static _Alignas(8) uint64_t exhibition_hub_preview_selection[2];
+
+static void exhibition_hub_preview_select(uint32_t side, const uint32_t *players, uint32_t count) {
+  const uint32_t previous = (uint32_t)__atomic_load_n(&exhibition_hub_preview_selection[side], __ATOMIC_RELAXED);
+  unsigned native_faces = 0u;
+  for (unsigned i=0;i<count && i<11u;++i)
+    if (players[i] && exhibition_preview_entry(players[i])) native_faces |= 1u << i;
+  const unsigned line = exhibition_preview_pick(players, count, native_faces, previous, (uint32_t)randomGet64());
+  const uint32_t selected = line < 11u ? players[line] : 0u;
+  __atomic_store_n(&exhibition_hub_preview_selection[side],
+      selected ? ((uint64_t)line << 32) | selected : 0u, __ATOMIC_RELEASE);
+  if ((!previous || selected != previous) && pes_controller_exhibition_hub_preview()) {
+    char note[96];
+    snprintf(note, sizeof(note), "selection side=%u eligible=%u player=%u row=%u", side,
+             (unsigned)__builtin_popcount(native_faces), selected, line);
+    scene_runtime_note("exhibition preview", note);
+  }
+}
+
+static uint32_t match_player_data_id(uint32_t id) {
+  if (!id) return 0;
+  id &= 0xfff7ffffu;
+  return match_player_id_without_data_flag ? match_player_id_without_data_flag(id) : id & 0x8fffffffu;
+}
+
+static uint32_t match_tmpdb_player_raw_data_id(const void *player) {
+  uint32_t id = 0;
+  // The data ID is the high word of common::PlayerId at tmpdb::Player + 44.
+  if (player) memcpy(&id, (const unsigned char *)player + 48u, sizeof(id));
+  return id;
+}
+
+int pes_controller_exhibition_hub_preview(void) {
+  return pes_controller_exhibition_single_controller_mode() && !mini_soccer_active() &&
+      !competition_frontend_cup_match_active() && !competition_frontend_league_match_active() &&
+      !ml_frontend_match_active() && !native_office_plan_editor();
+}
+
+uint64_t pes_controller_exhibition_hub_preview_key(uint32_t side, uint32_t *line) {
+  *line = 11u;
+  if (side > 1u || !__atomic_load_n(&exhibition_selected_uniform_valid[side], __ATOMIC_ACQUIRE)) return 0;
+  const uint64_t selection = __atomic_load_n(&exhibition_hub_preview_selection[side], __ATOMIC_ACQUIRE);
+  const uint32_t player = (uint32_t)selection;
+  const uint32_t kit = __atomic_load_n(&exhibition_selected_uniform_id[side], __ATOMIC_ACQUIRE);
+  if (!player || (kit >> 14) != exhibition_physical_team_raw(side ? exhibition_away_team_id : exhibition_home_team_id))
+    return 0;
+  *line = (uint32_t)(selection >> 32);
+  return ((uint64_t)player << 32) | kit;
+}
+
 static void main_menu_2p_prematch_hub_cache_lineups(void) {
   memset(main_menu_2p_prematch_lineup, 0,
          sizeof(main_menu_2p_prematch_lineup));
@@ -5299,6 +5363,7 @@ static void main_menu_2p_prematch_hub_cache_lineups(void) {
     for (uint32_t side=0;side<2u;side++) {
       const PrematchGameplanSide *s=&exhibition_gameplan_sides[side];
       uint32_t count=0;
+      uint32_t players[11]={0};
       for (uint32_t order=0;order<11u;order++) {
 #if PES_MINI_SOCCER_EXPERIMENT
         if (mini_soccer_active() && !mini_soccer_plan_slot_enabled(order)) continue;
@@ -5308,10 +5373,12 @@ static void main_menu_2p_prematch_hub_cache_lineups(void) {
           if (!p->starting || p->order_no!=order || !p->name[0]) continue;
           snprintf(main_menu_2p_prematch_lineup[side][count],
               sizeof(main_menu_2p_prematch_lineup[side][count]),"%s",p->name);
+          if (p->role != 0u) players[count] = p->preview_player_id;
           ++count;break;
         }
       }
       __atomic_store_n(&main_menu_2p_prematch_lineup_count[side],count,__ATOMIC_RELEASE);
+      exhibition_hub_preview_select(side, players, count);
     }
     return;
   }
@@ -5321,6 +5388,7 @@ static void main_menu_2p_prematch_hub_cache_lineups(void) {
 
   for (uint32_t side = 0; side < 2; side++) {
     uint32_t count = 0;
+    uint32_t players[11] = {0};
     const void *common = exhibition_matchplan_common_side(side);
     const void *registry = match_global_registry_get_instance
                                ? match_global_registry_get_instance()
@@ -5349,10 +5417,12 @@ static void main_menu_2p_prematch_hub_cache_lineups(void) {
       snprintf(main_menu_2p_prematch_lineup[side][count],
                sizeof(main_menu_2p_prematch_lineup[side][count]), "%s",
                name);
+      if (member) players[count] = match_player_data_id(match_tmpdb_player_raw_data_id(player));
       count++;
     }
     __atomic_store_n(&main_menu_2p_prematch_lineup_count[side], count,
                      __ATOMIC_RELEASE);
+    exhibition_hub_preview_select(side, players, count);
   }
   debugPrintf("native 2P prematch: cached lineups HOME=%u AWAY=%u\n",
               __atomic_load_n(&main_menu_2p_prematch_lineup_count[0],
@@ -5498,6 +5568,7 @@ uint32_t pes_controller_night_lighting_balance_enabled(void) {
 }
 
 uint32_t pes_controller_roof_shadow_enabled(void) {
+  if (video_override(VIDEO_SHADOWS) == 1) return 0u;
 #if PES_MINI_SOCCER_EXPERIMENT
   if (mini_soccer_active()) return 0u;
 #endif
@@ -5506,6 +5577,7 @@ uint32_t pes_controller_roof_shadow_enabled(void) {
 }
 
 uint32_t pes_controller_day_stadium_lite_enabled(void) {
+  if (video_override(VIDEO_SHADOWS) >= 2) return 0u;
   return __atomic_load_n(&main_menu_video_graphics, __ATOMIC_ACQUIRE) == 2u &&
          pes_controller_stadium_is_day() && pes_controller_roof_shadow_enabled();
 }
@@ -7400,16 +7472,15 @@ int pes_controller_custom_video_settings_active(void) {
 }
 
 uint32_t pes_controller_custom_video_settings_focus(void) {
-  return main_menu_video_focus_index < 3 ? main_menu_video_focus_index : 0;
+  return main_menu_video_focus_index < VIDEO_ROW_COUNT ? main_menu_video_focus_index : 0;
 }
 
 uint32_t pes_controller_custom_video_settings_count(void) {
-  return 3;
+  return VIDEO_ROW_COUNT;
 }
 
 const char *pes_controller_custom_video_settings_label(uint32_t index) {
-  static const char *const labels[] = {"GRAPHICS", "FRAME RATE", "CUSTOM PLAYLIST"};
-  return index < 3 ? labels[index] : "";
+  return video_label(index);
 }
 
 const char *pes_controller_custom_video_settings_value(uint32_t index) {
@@ -7423,7 +7494,7 @@ const char *pes_controller_custom_video_settings_value(uint32_t index) {
                ? "30 FPS"
                : "60 FPS";
   if (index == 2) return config.custom_playlist ? "ON" : "OFF";
-  return "";
+  return video_value_label(index, video_override(index));
 }
 
 static void *match_gameplan_resolve_squad(uint32_t reload) {
@@ -7610,18 +7681,10 @@ static void prematch_gameplan_clear_portrait_pending(uint32_t side) {
 
 static uint32_t prematch_gameplan_portrait_id(const void *player,
                                               const unsigned char *player_id) {
-  uint32_t id = 0;
-  // tmpdb::Player stores the common::PlayerId at offset 48; this is the same
-  // value consumed by NodeRectPlayer::SetPlayerTexture in the native UI.
-  if (player)
-    memcpy(&id, (const unsigned char *)player + 48, sizeof(id));
+  uint32_t id = match_tmpdb_player_raw_data_id(player);
   if (!id && player_id)
     memcpy(&id, player_id, sizeof(id));
-  id &= 0xfff7ffffu; // NodeRectPlayer excludes the legacy variation flag.
-  if (match_player_id_without_data_flag)
-    id = match_player_id_without_data_flag(id);
-  else
-    id &= 0x8fffffffu;
+  id = match_player_data_id(id);
 #if PES_EXPERIMENT_INTER_MIAMI
   // Original EF10 IDs reuse retired PES21 portrait slots populated only in
   // the detachable Inter Miami dt241 package.
@@ -8504,6 +8567,7 @@ static void prematch_gameplan_refresh_side(uint32_t side) {
       entry->overall =
           exhibition_player_overall(player, &overall_position, 2);
     }
+    entry->preview_player_id = match_player_data_id(match_tmpdb_player_raw_data_id(player));
     entry->portrait_id = prematch_gameplan_portrait_id(player,
                                                        entry->player_id);
 #if PES_MINI_SOCCER_EXPERIMENT
@@ -11087,25 +11151,16 @@ int pes_controller_menu_physical_tap(float normalized_x,
     return 0;
   }
   if (__atomic_load_n(&main_menu_video_settings_open, __ATOMIC_ACQUIRE)) {
-    if (normalized_y >= 0.68f && normalized_y <= 0.78f) {
-      if (normalized_x >= 0.61f && normalized_x <= 0.78f)
-        main_menu_video_close();
-      else if (normalized_x >= 0.41f && normalized_x <= 0.59f)
-        main_menu_video_apply_current();
-      else if (normalized_x >= 0.22f && normalized_x <= 0.39f)
-        main_menu_video_adjust(2);
-      return 0;
-    }
-    if (normalized_x >= 0.126f && normalized_x <= 0.874f &&
-        normalized_y >= 0.402f && normalized_y < 0.659f) {
-      int index = (int)floorf((normalized_y - 0.402f) / 0.09f);
-      if (index < 0)
-        index = 0;
-      if (index > 2)
-        index = 2;
-      main_menu_video_focus_index = (uint32_t)index;
-      main_menu_video_focus_direction = 0;
-      main_menu_video_adjust(2);
+    const float relative = normalized_y - video_rows_top(VIDEO_VISIBLE_ROWS);
+    if (normalized_x >= .126f && normalized_x <= .874f && relative >= 0.0f) {
+      const unsigned visible = (unsigned)(relative / .09f);
+      if (visible < VIDEO_VISIBLE_ROWS && relative - visible * .09f <= .077f) {
+        main_menu_video_focus_index =
+            video_first_row(pes_controller_custom_video_settings_focus()) + visible;
+        main_menu_video_focus_direction = 0;
+        main_menu_video_adjust(normalized_x >= .823f ? 1 :
+                               normalized_x >= .596f && normalized_x <= .647f ? -1 : 2);
+      }
     }
     return 0;
   }
@@ -12065,6 +12120,11 @@ static uint64_t main_menu_focus_now_ms(void) {
 }
 
 static void main_menu_video_apply(uint32_t index, uint32_t value) {
+  if (index >= VIDEO_RESOLUTION) {
+    if (video_save_override(index, value))
+      scene_runtime_note("video settings", "Could not save graphics option");
+    return;
+  }
   if (index == 2) {
     const int previous = config.custom_playlist;
     config.custom_playlist = value != 0;
@@ -12137,9 +12197,17 @@ static void main_menu_video_adjust(int direction) {
   if (!direction ||
       !__atomic_load_n(&main_menu_video_settings_open, __ATOMIC_ACQUIRE))
     return;
-  const uint32_t focus = main_menu_video_focus_index < 3
-                             ? main_menu_video_focus_index
-                             : 0;
+  const uint32_t focus = pes_controller_custom_video_settings_focus();
+  if (focus >= VIDEO_RESOLUTION) {
+    const unsigned current = video_override(focus);
+    const unsigned count = video_choice_count(focus);
+    unsigned value = current;
+    if (direction == 2) value = (current + 1) % count;
+    else if (direction < 0 && current) value = current - 1;
+    else if (direction > 0 && current + 1 < count) value = current + 1;
+    if (value != current) main_menu_video_apply(focus, value);
+    return;
+  }
   const uint32_t current =
       focus == 0
           ? __atomic_load_n(&main_menu_video_graphics, __ATOMIC_ACQUIRE)
@@ -12469,6 +12537,8 @@ static void exhibition_prematch_hub_admit(void) {
       __atomic_load_n(&exhibition_hub_squad_state,__ATOMIC_ACQUIRE)) return;
   int restored=1;
   const int rematch=local_rematch_booting!=0;
+  for (unsigned side=0;side<2u;++side)
+    __atomic_store_n(&exhibition_hub_preview_selection[side],0u,__ATOMIC_RELEASE);
   if (!exhibition_gameplan_prepare_matchplan()) {
     __atomic_store_n(&exhibition_hub_squad_state,2u,__ATOMIC_RELEASE);
     __atomic_store_n(&local_rematch_handoff_cover,0u,__ATOMIC_RELEASE);
@@ -13007,7 +13077,7 @@ void pes_main_menu_pad_event(uint32_t buttons, uint32_t previous_buttons) {
     main_menu_video_focus_repeat_ms = now;
     if (direction == 1 && main_menu_video_focus_index > 0)
       main_menu_video_focus_index--;
-    else if (direction == 2 && main_menu_video_focus_index < 2)
+    else if (direction == 2 && main_menu_video_focus_index + 1 < VIDEO_ROW_COUNT)
       main_menu_video_focus_index++;
     else if (direction == 3 || direction == 4)
       main_menu_video_adjust(direction == 3 ? -1 : 1);
@@ -17358,12 +17428,8 @@ static void pause_settings_adjust_general(uint32_t focus, uint32_t action) {
 #ifdef PERF_TRACE
   const uint32_t visible_focus = focus;
 #endif
-#if PES_MINI_SOCCER_EXPERIMENT
-  if (mini_soccer_active()) {
-    if (focus >= 6u) return;
-    if (focus == 5u) focus = 6u;
-  }
-#endif
+  if (!pes_controller_pause_settings_editable(focus)) return;
+  focus = pause_settings_general_index(focus);
   if (focus == 0u) {
     const uint32_t enabled =
         !__atomic_load_n(&pause_settings_radar, __ATOMIC_ACQUIRE);
@@ -17379,16 +17445,12 @@ static void pause_settings_adjust_general(uint32_t focus, uint32_t action) {
                      __ATOMIC_RELEASE);
   } else if (focus == 4u) {
     pause_settings_toggle_replay();
-  } else if (focus == 5u || focus == 6u) {
-    uint32_t *value = focus == 5u ? &pause_settings_chant
-                                  : &pause_settings_commentary;
-    const uint32_t enabled = !__atomic_load_n(value, __ATOMIC_ACQUIRE);
-    __atomic_store_n(value, enabled, __ATOMIC_RELEASE);
-    // Option 3 also mutes field effects; use the actual crowd-only bus.
-    if (focus == 5u)
-      mini_soccer_presentation_sync(enabled);
-    else if (pause_settings_volume)
-      pause_settings_volume(2u, enabled ? 1.0f : 0.0f);
+  } else if (focus == 5u) {
+    const uint32_t enabled = !__atomic_load_n(&pause_settings_chant, __ATOMIC_ACQUIRE);
+    __atomic_store_n(&pause_settings_chant, enabled, __ATOMIC_RELEASE);
+    mini_soccer_presentation_sync(enabled);
+  } else if (focus < 10u) {
+    pause_audio_adjust(focus - 6u, action);
   } else {
     return;
   }
@@ -17439,8 +17501,10 @@ static uint32_t pes_match_pause_camera_update(void *window,
                               : 0;
   if (!window)
     return result;
-  if (opening)
+  if (opening) {
     pause_settings_restore_camera(window);
+    pause_audio_refresh();
+  }
   match_pause_camera_window = window;
   if (match_setplay_get_root && match_node_set_alpha) {
     void *root = match_setplay_get_root(window);
@@ -17462,7 +17526,7 @@ static uint32_t pes_match_pause_camera_update(void *window,
   } else if (action == PES_PAUSE_INPUT_LEFT ||
       action == PES_PAUSE_INPUT_RIGHT || action == PES_PAUSE_INPUT_DECIDE) {
     if (page == PAUSE_SETTINGS_PAGE_GENERAL) {
-      if (!pes_controller_story_pause_settings_locked())
+      if (pes_controller_pause_settings_editable(pause_settings_focus))
         pause_settings_adjust_general(pause_settings_focus, action);
       return result;
     }
@@ -17491,8 +17555,6 @@ const char *pes_controller_pause_settings_value(uint32_t index) {
   if (mini_soccer_active()) {
     if (page == PAUSE_SETTINGS_PAGE_CAMERA)
       return index == 0u ? (mini_soccer_footballer_active() ? "PLAYER" : "DYNAMIC WIDE") : "";
-    if (index >= 6u) return "";
-    if (index == 5u) index = 6u;
   }
 #endif
   if (page == PAUSE_SETTINGS_PAGE_CAMERA && index == 0u) {
@@ -17522,6 +17584,7 @@ const char *pes_controller_pause_settings_value(uint32_t index) {
              (uint32_t)*field);
     return camera_values[index - 1u];
   }
+  index = pause_settings_general_index(index);
   if (index == 0u)
     return __atomic_load_n(&pause_settings_radar, __ATOMIC_ACQUIRE) ? "ON"
                                                                     : "OFF";
@@ -17548,10 +17611,8 @@ const char *pes_controller_pause_settings_value(uint32_t index) {
   if (index == 5u)
     return __atomic_load_n(&pause_settings_chant, __ATOMIC_ACQUIRE) ? "ON"
                                                                     : "OFF";
-  if (index == 6u)
-    return __atomic_load_n(&pause_settings_commentary, __ATOMIC_ACQUIRE)
-               ? "ON"
-               : "OFF";
+  if (index < 10u && index >= 6u)
+    return pause_audio_value(index - 6u);
   return "";
 }
 
@@ -18829,6 +18890,7 @@ static int custom_playlist_scene_mode(int visible_watch) {
 // Called on cobra's game thread at the end of Pad::Update's clear/touch phase,
 // immediately before the game computes clicked/released/repeated edges.
 uintptr_t cobra_pad_apply_input(void *pad_ptr) {
+  if (!pause_audio_loaded) pause_audio_refresh();
   // A mode transition changes the effective crowd policy. This is cached:
   // no native audio write occurs while that policy remains unchanged.
   mini_soccer_presentation_sync(__atomic_load_n(
@@ -19127,6 +19189,7 @@ static void stadium_shadow_budget_tick(void) {
 
 uintptr_t ue4_tickrate_clamp(void *engine) {
   (void)engine;
+  video_native_tick();
   stadium_shadow_budget_tick();
   return ue4_tickrate_resume;
 }
@@ -19215,7 +19278,6 @@ static uintptr_t *find_vtable_method_slot(so_module *module,
 #include "fixdemo_scene_trace.inc"
 #include "native_prematch_reveal.inc"
 #include "realface_load_probe.inc"
-#include "model_quality_policy.inc"
 #include "fixdemo_trophy_config.inc"
 #define PESNX_TROPHY_SPARKS_RUNTIME 1
 static uint64_t fixdemo_trophy_sparks_active_epoch(void);
@@ -19457,6 +19519,9 @@ static int referee_probe_restart_active(void) {
   }
 }
 #include "referee_probe.inc"
+#include "model_quality_policy.inc"
+#include "fixed_display.inc"
+#include "video_native.inc"
 /* Reuse the already active native name camera; never retain its model/Info.
  * A wide margin keeps arms and rapid pans clear of the culling boundary. */
 static void referee_probe_project(void *model) {
@@ -19663,6 +19728,15 @@ void install_ue4_hooks(so_module *module) {
   /* Begin once, before any boot status is published. The stadium installer
    * must not later truncate package validation or first-launch evidence. */
   scene_runtime_begin();
+  const int preview_models = exhibition_preview_init();
+  if (preview_models > 0) {
+    char note[64];
+    snprintf(note, sizeof(note), "model bank ready players=%d", preview_models);
+    scene_runtime_note("exhibition preview", note);
+  } else {
+    scene_runtime_note("exhibition preview", preview_models == 0 ?
+        "model bank missing: ExhibitionPreview/models.bin" : "model bank index invalid");
+  }
   /* Validate the package before opting into any presentation hooks. This is
    * the same full-loose check as the binder setup, moved ahead of optional
    * probes so they cannot occupy the trophy canary's audited PLT entries. */
@@ -19712,6 +19786,7 @@ void install_ue4_hooks(so_module *module) {
 #endif
   install_referee_probe(module);
   install_model_quality_policy(module);
+  install_display_resolution(module);
   install_weather_scene(module);
   scene_runtime_note("weather surface", "v77 independent Cloudy drift; fixed world-space rain/snow and thin Winter haze retained");
   install_scoreboard_runtime(module);
@@ -19735,6 +19810,7 @@ void install_ue4_hooks(so_module *module) {
   stadium_cvar_flags = (void *)so_find_addr_rx(module, "_ZNK20FConsoleVariableBase8GetFlagsEv");
   stadium_cvar_set = (void *)so_find_addr_rx(module, "_ZN16FConsoleVariableIiE3SetEPKDs21EConsoleVariableFlags");
   stadium_int_cvar_vtable = so_find_addr_rx(module, "_ZTV16FConsoleVariableIiE") + 16;
+  install_video_native(module);
   const char *mesh_create_symbol = "_ZN20UStaticMeshComponent16CreateSceneProxyEv";
   const uintptr_t mesh_create_runtime = so_find_addr_rx(module, mesh_create_symbol);
   const uintptr_t mesh_create_backing = so_find_addr(module, mesh_create_symbol);
@@ -21664,8 +21740,15 @@ void install_ue4_hooks(so_module *module) {
                (uintptr_t)&pes_match_squad_edit_update_hook);
   }
 
-  pause_settings_volume = (void *)so_find_addr_rx(module,
-      "_ZN5sound3sys9Interface19SetGameOptionVolumeENS1_13E_OPTVOL_TYPEEf");
+  pause_settings_volume = (void *)mini_presentation_guard_symbol(module,
+      "_ZN5sound3sys9Interface19SetGameOptionVolumeENS1_13E_OPTVOL_TYPEEf",
+      160u, 0xe19df6e5u);
+  pause_audio_get_saved = (void *)mini_presentation_guard_symbol(module,
+      "_ZN3sys8SaveData15GetSoundSettingENS0_9SoundTypeE", 144u, 0x80b7d855u);
+  pause_audio_save = (void *)mini_presentation_guard_symbol(module,
+      "_ZN3sys8SaveData16SaveSoundSettingENS0_9SoundTypeEf", 180u, 0xf0cff07eu);
+  mini_presentation_saved_field_gain = pause_audio_match_gain;
+  mini_presentation_refresh_sound = pause_audio_refresh;
   pause_tmpdb_support_set_cursor_target = (void *)so_find_addr_rx(module,
       "_ZN5tmpdb15SupportSettings21SetCursorChangeTargetENS0_18SupportSettingTypeE");
   pause_registry_game_speed_set = (void *)so_find_addr_rx(module,

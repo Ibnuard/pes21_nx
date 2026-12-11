@@ -259,6 +259,64 @@ int main(void) {
     build_and_run(compiler, code)
 
 
+def test_story_tracks_completed_passes_from_writer_before_hud_refresh():
+    compiler = shutil.which("gcc") or shutil.which("cc")
+    if not compiler:
+        pytest.skip("Host C compiler unavailable")
+    source = (ROOT / "source/mini_soccer_story_native.inc").read_text(encoding="utf-8")
+    code = r'''
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stddef.h>
+enum { MINI_STORY_TACKLES, MINI_STORY_PASSES, MINI_STORY_SHOTS, MINI_STORY_GOALS };
+static uint32_t story_lab_member = 29u, story_lab_played, story_lab_stats[4];
+static unsigned active = 1u;
+typedef struct { unsigned attempts[40], completed[40]; } Stats;
+static int mini_story_lab_active(void) { return active; }
+static const void *player(const void *stats, uint32_t side, uint32_t member) {
+  assert(side == 0 && member == 29u);
+  return &((const Stats *)stats)->completed[member];
+}
+static uint32_t data(const void *count, uint32_t kind, uint32_t half) {
+  assert(half == 5u);
+  return kind == 0x17u ? *(const unsigned *)count : 0u;
+}
+static void write_pass(void *record, void *stats, const void *registry, const void *event) {
+  const unsigned *pass = event;
+  assert(record && registry);
+  ++((Stats *)stats)->attempts[pass[0]];
+  ((Stats *)stats)->completed[pass[0]] += pass[1];
+}
+static const void *(*pause_stats_player)(const void *, uint32_t, uint32_t) = player;
+static uint32_t (*pause_player_data)(const void *, uint32_t, uint32_t) = data;
+static void (*story_lab_update_pass_original)(void *, void *, const void *, const void *) = write_pass;
+''' + "\n".join(function(source, name) for name in (
+        "mini_story_lab_stats_player", "mini_story_lab_snapshot_passes",
+        "mini_story_lab_update_pass", "mini_story_lab_stats_snapshot")) + r'''
+int main(void) {
+  Stats current = {0}, stale = {0};
+  const unsigned completed[] = {29u,1u}, missed[] = {29u,0u}, teammate[] = {3u,1u};
+  mini_story_lab_update_pass(&current,&current,&current,teammate);
+  assert(story_lab_stats[MINI_STORY_PASSES] == 0u);
+  story_lab_played = 1u;
+  mini_story_lab_update_pass(&current,&current,&current,missed);
+  mini_story_lab_update_pass(&current,&current,&current,teammate);
+  assert(story_lab_stats[MINI_STORY_PASSES] == 0u);
+  mini_story_lab_update_pass(&current,&current,&current,completed);
+  mini_story_lab_update_pass(&current,&current,&current,completed);
+  assert(story_lab_stats[MINI_STORY_PASSES] == 2u && current.attempts[29] == 3u);
+  mini_story_lab_stats_snapshot(&stale);
+  mini_story_lab_stats_snapshot(&current);
+  assert(story_lab_stats[MINI_STORY_PASSES] == 2u);
+  active = 0u;
+  mini_story_lab_update_pass(&current,&current,&current,completed);
+  assert(story_lab_stats[MINI_STORY_PASSES] == 2u && current.completed[29] == 3u);
+}
+'''
+    build_and_run(compiler, code)
+
+
 def test_story_appearance_selection_reaches_the_native_part_loaders():
     compiler = shutil.which("gcc") or shutil.which("cc")
     if not compiler:
@@ -275,13 +333,17 @@ static struct { unsigned faces, hairs, face[256]; char hair[256][32]; } story_pr
 static unsigned char actor[0x380];
 static uintptr_t hair_methods[0x8a0 / sizeof(uintptr_t) + 1];
 static uintptr_t *hair_vtable = hair_methods;
-static unsigned calls;
+static unsigned calls, black_hair_calls;
 static char head[24], style[32];
 static void real(void *p, const char *key) {
   assert(p == actor); snprintf(head,sizeof(head),"%s",key); ++calls;
 }
 static void hair(void *p, const char *key) {
   assert(p == actor); snprintf(style,sizeof(style),"%s",key); ++calls;
+}
+static void mini_story_profile_black_hair(void *p, void *component) {
+  assert(p == actor && component == &hair_vtable && style[0]);
+  ++black_hair_calls;
 }
 static void clear_hair(void *component, void *mesh, bool pose) {
   assert(component == &hair_vtable && !mesh && pose);
@@ -312,6 +374,7 @@ int main(void) {
   assert(calls==6 && !strcmp(head,"113596") && !style[0]);
   mini_story_profile_load_model(actor,"40937");
   assert(calls==7 && !strcmp(head,"40937"));
+  assert(black_hair_calls==2);
 }
 '''
     build_and_run(compiler, code)
@@ -592,7 +655,7 @@ def test_stock_preview_mesh_load_and_appearance_updates(tmp_path):
 int main(void) {
   MiniPlayerPreview model = {0}, rejected = {0};
   assert(!mini_player_preview_load(&rejected, "truncated.mesh"));
-  assert(!rejected.file);
+  assert(!rejected.bank.file);
   assert(mini_player_preview_load(&model, "player.mesh"));
   assert(model.faces == 4u && model.hairstyles == 4u);
   static uint8_t original[MINI_PREVIEW_SIZE*MINI_PREVIEW_SIZE*4u], edited[sizeof(original)];
@@ -610,7 +673,7 @@ int main(void) {
   assert(memcmp(original, edited, sizeof(original)) != 0);
   assert(model.parts[2].asset == 4u && model.parts[3].asset == 6u);
   mini_player_preview_free(&model);
-  assert(!model.file && !model.parts[2].vertices);
+  assert(!model.bank.file && !model.parts[2].vertices);
 }
 ''', encoding="utf-8")
     binary = tmp_path / "preview.exe"

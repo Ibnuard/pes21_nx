@@ -250,8 +250,8 @@ def build_driver(source, logos=()):
         "emit_badge", "emit_image_rect_uv", "emit_image_rect", "emit_round_rect_quad", "emit_triangle",
         "use_rounded_rect", "fnx_button_color"]
     ui_helpers = ["ml_ui_draw", "ml_ui_rect", "ml_ui_text", "ml_ui_image", "ml_ui_button",
-        "ml_ui_center_text", "ml_ui_unread", "ml_ui_art", "ml_ui_icon", "ml_ui_frame", "ml_ui_rank_change",
-        "ml_ui_emblem", "ml_ui_header_icon", "ml_ui_panel", "ml_ui_row", "ml_ui_pills_count", "ml_ui_pills", "ml_ui_toast_card",
+        "ml_ui_center_text", "ml_ui_unread", "ml_ui_art", "ml_ui_symbol", "ml_ui_icon", "ml_ui_frame", "ml_ui_rank_change",
+        "ml_ui_emblem", "ml_ui_header_icon_ink", "ml_ui_header_icon", "ml_ui_panel", "ml_ui_row", "ml_ui_pills_count", "ml_ui_pills", "ml_ui_toast_card",
         "ml_ui_page_icon", "ml_ui_paragraph", "ml_ui_confirmation",
         "master_league_draw_layer", "master_league_draw"]
     uniforms = sorted(set(re.findall(r"gl\.(loc_\w+)", source)))
@@ -431,11 +431,15 @@ def main():
         shutil.copy2(ROOT / "source/competition_frontend.c", temp / "competition_frontend.c")
         core = ["competition_entry_draft.c", "cup_tournament.c", "cup_save.c",
             "league_tournament.c", "league_save.c", "master_league.c", "master_league_save.c",
-            "master_league_frontend.c", "manager_league_dummy.c", "manager_league_motion.c", "manager_league_plan.c", "master_league_catalog.c", "gameplan_preset.c"]
+            "mini_soccer_competition.c", "mini_soccer_story.c", "mini_soccer_save.c",
+            "master_league_frontend.c", "manager_league_dummy.c", "manager_league_client.c",
+            "manager_league_online.c", "manager_online_json.c", "manager_online_http.c", "loading_popup.c",
+            "manager_league_motion.c", "manager_league_plan.c", "master_league_catalog.c", "gameplan_preset.c"]
         command = [shutil.which("cc") or shutil.which("gcc"), "-std=c11", "-Wno-constant-logical-operand",
             "-I", str(temp), "-I", str(ROOT / "source"), str(temp / "preview.c"),
-            str(temp / "competition_frontend.c"), *[str(ROOT / "source" / name) for name in core],
-            "-lm", "-o", str(temp / "preview")]
+            str(temp / "competition_frontend.c"), str(ROOT / "tests/mini_soccer_story_runtime_stub.c"),
+            *[str(ROOT / "source" / name) for name in core],
+            "-lm", "-lz", "-pthread", "-o", str(temp / "preview")]
         result = subprocess.run(command, capture_output=True, text=True)
         if result.returncode:
             print(result.stderr, file=sys.stderr)

@@ -67,13 +67,13 @@ def test_settings_third_row_changes_playlist_without_changing_fps(tmp_path):
 #include <stdint.h>
 #include <string.h>
 #include "config.h"
-Config config;
+
 static uint32_t main_menu_video_settings_open=1,main_menu_video_focus_index=2;
 static uint32_t main_menu_video_graphics=1,main_menu_video_frame_rate=1;
 static void main_menu_video_apply(uint32_t row,uint32_t value){assert(row==2);config.custom_playlist=value;}
 ''' + functions + r'''
 int main(void){
- assert(pes_controller_custom_video_settings_count()==3 && pes_controller_custom_video_settings_focus()==2);
+ assert(pes_controller_custom_video_settings_count()==VIDEO_ROW_COUNT && pes_controller_custom_video_settings_focus()==2);
  assert(!strcmp(pes_controller_custom_video_settings_label(2),"CUSTOM PLAYLIST"));
  main_menu_video_adjust(1);assert(config.custom_playlist==1 && !strcmp(pes_controller_custom_video_settings_value(2),"ON"));
  main_menu_video_adjust(-1);assert(config.custom_playlist==0);
@@ -81,4 +81,4 @@ int main(void){
  main_menu_video_settings_open=0;main_menu_video_adjust(2);assert(config.custom_playlist==1);
  return 0;
 }
-''')
+''', [ROOT / 'source/config.c'])

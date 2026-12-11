@@ -30,24 +30,97 @@ static struct {
   char hair[MINI_STORY_APPEARANCE_LIMIT][32];
 } story_profile_catalog;
 
+static struct {
+  void *(*texture_class)(void);
+  void *(*load_object)(void *, void *, const uint16_t *, const uint16_t *, unsigned, void *, bool, void *);
+  void *(*find_object)(void *, void *, const uint16_t *, bool);
+  void (*make_name)(uint64_t *, const char *, unsigned);
+  void (*set_texture)(void *, uint64_t, void *);
+  void *(*get_texture)(void *, uint64_t);
+  void (*native_set_hair)(void *, void *);
+} story_hair_native;
+
+static const uint16_t story_hair_path[] =
+    u"/Game/Assets/character/StoryAsset/common_hair_parts_color_tablet.common_hair_parts_color_tablet";
+
+static void **mini_story_hair_materials(void *actor, unsigned *count) {
+  void **materials;
+  unsigned capacity;
+  memcpy(&materials, (const uint8_t *)actor + 0x380u, sizeof(materials));
+  memcpy(count, (const uint8_t *)actor + 0x388u, sizeof(*count));
+  memcpy(&capacity, (const uint8_t *)actor + 0x38cu, sizeof(capacity));
+  return *count && *count <= 16u && *count <= capacity ? materials : NULL;
+}
+
+static void mini_story_profile_black_hair(void *actor, void *component) {
+  if (!story_hair_native.load_object) return;
+  unsigned count;
+  void **materials = mini_story_hair_materials(actor, &count);
+  if (!materials) return;
+  void *texture = story_hair_native.load_object(story_hair_native.texture_class(), NULL,
+      story_hair_path, NULL, 0, NULL, true, NULL);
+  if (!texture) return;
+  uint64_t param = 0u;
+  story_hair_native.make_name(&param, "HairBaseColor", 1u);
+  const uintptr_t *vtable = *(const uintptr_t *const *)component;
+  void (*set_material)(void *, unsigned, void *) = (void *)vtable[0x538u / sizeof(uintptr_t)];
+  for (unsigned i = 0; i < count; ++i) {
+    if (!materials[i]) continue;
+    story_hair_native.set_texture(materials[i], param, texture);
+    set_material(component, i, materials[i]);
+  }
+}
+
+static void mini_story_profile_set_hair_texture(void *actor, void *texture) {
+  // The deferred stock colour update can follow LoadRealFace. Preserve an
+  // override only while the current hair materials still use the Story atlas.
+  if (__atomic_load_n(&story_profile_match_key, __ATOMIC_ACQUIRE)) {
+    unsigned count;
+    void **materials = mini_story_hair_materials(actor, &count);
+    if (materials) {
+      void *black = story_hair_native.find_object(story_hair_native.texture_class(), NULL,
+          story_hair_path, false);
+      if (black) {
+        uint64_t param = 0u;
+        story_hair_native.make_name(&param, "HairBaseColor", 1u);
+        for (unsigned i = 0; i < count; ++i)
+          if (materials[i] && story_hair_native.get_texture(materials[i], param) == black) return;
+      }
+    }
+  }
+  story_hair_native.native_set_hair(actor, texture);
+}
+
 static int mini_story_profile_read_catalog(void) {
   struct { char magic[8]; uint32_t faces, hairs; } model, catalog;
-  FILE *file = fopen("StoryPreview/player.mesh", "rb");
-  if (!file) return 0;
-  const int model_ok = fread(&model, sizeof(model), 1u, file) == 1u &&
+  const NxAssetFile mesh = nx_asset_open_production(MINI_PREVIEW_MESH_PATH, MINI_PREVIEW_MESH_LIMIT);
+  if (!mesh.file) return 0;
+  const int model_ok = nx_asset_read_range(&mesh, 0, &model, sizeof(model)) &&
       !memcmp(model.magic, "FNXSP151", 8u);
-  fclose(file);
+  fclose(mesh.file);
   if (!model_ok) return 0;
-  file = fopen("StoryPreview/appearance.bin", "rb");
-  if (!file) return 0;
-  const int read = fread(&catalog, sizeof(catalog), 1u, file) == 1u &&
+  size_t catalog_size;
+  const size_t catalog_limit = sizeof(catalog) + sizeof(story_profile_catalog.face) +
+      sizeof(story_profile_catalog.hair);
+  unsigned char *data = nx_asset_read_production("StoryPreview/appearance.bin", catalog_limit,
+                                                &catalog_size);
+  if (!data || catalog_size < sizeof(catalog)) {
+    free(data);
+    return 0;
+  }
+  memcpy(&catalog, data, sizeof(catalog));
+  const size_t faces_size = (size_t)catalog.faces * sizeof(story_profile_catalog.face[0]);
+  const size_t hair_size = (size_t)catalog.hairs * sizeof(story_profile_catalog.hair[0]);
+  const int read =
       !memcmp(catalog.magic, "FNXAP158", 8u) && catalog.faces == model.faces && catalog.hairs == model.hairs &&
       catalog.faces >= MINI_STORY_FACE_COUNT && catalog.faces <= MINI_STORY_APPEARANCE_LIMIT &&
       catalog.hairs >= MINI_STORY_HAIR_COUNT && catalog.hairs <= MINI_STORY_APPEARANCE_LIMIT &&
-      fread(story_profile_catalog.face, sizeof(story_profile_catalog.face[0]), catalog.faces, file) == catalog.faces &&
-      fread(story_profile_catalog.hair, sizeof(story_profile_catalog.hair[0]), catalog.hairs, file) == catalog.hairs &&
-      fgetc(file) == EOF && !ferror(file);
-  fclose(file);
+      catalog_size == sizeof(catalog) + faces_size + hair_size;
+  if (read) {
+    memcpy(story_profile_catalog.face, data + sizeof(catalog), faces_size);
+    memcpy(story_profile_catalog.hair, data + sizeof(catalog) + faces_size, hair_size);
+  }
+  free(data);
   if (!read || story_profile_catalog.face[0]) return 0;
   for (unsigned i = 1; i < catalog.faces; ++i)
     if (!story_profile_catalog.face[i] || story_profile_catalog.face[i] > 9999999u) return 0;
@@ -98,6 +171,7 @@ static void mini_story_profile_load_model(void *actor, const char *name) {
   if (!hair_component) return;
   if (hair) {
     story_profile_native.load_hair(actor, story_profile_catalog.hair[hair]);
+    mini_story_profile_black_hair(actor, hair_component);
   } else {
     // Index zero has no mesh in the editor. Remove any hair loaded with the face.
     const uintptr_t *vtable = *(const uintptr_t *const *)hair_component;
@@ -191,6 +265,31 @@ static bool mini_story_profile_match_real_face(void *mode, uint32_t side, uint32
   return !story_profile_draw_choice && story_profile_native.match_real_face(mode, side, order);
 }
 
+static void mini_story_profile_install_hair_color(so_module *module, const char *high, const char *low) {
+  static const struct { uintptr_t address; size_t size; uint32_t hash; } pins[] = {
+    {0x37ec900u,16u,0x21b81aa7u}, {0x3902630u,16u,0x9971111du},
+    {0x3815190u,16u,0xbd4cb267u}, {0x38dab20u,16u,0x693ed38fu},
+    {0x386fce0u,16u,0x4e463b6au}, {0x38ac620u,16u,0x25169b77u},
+    {0x3f05618u,228u,0xb5e6ec40u},
+  };
+  for (unsigned i = 0; i < sizeof(pins) / sizeof(pins[0]); ++i)
+    if (!mini_story_lab_guard(module, pins[i].address, pins[i].size, pins[i].hash)) return;
+  const uintptr_t rx = (uintptr_t)module->load_virtbase;
+  const uintptr_t original = rx + 0x3f05618u;
+  uintptr_t *high_slot = find_vtable_method_slot(module, high, original, 224u);
+  uintptr_t *low_slot = find_vtable_method_slot(module, low, original, 224u);
+  if (!high_slot || !low_slot) return;
+  story_hair_native.texture_class = (void *)(rx + 0x37ec900u);
+  story_hair_native.load_object = (void *)(rx + 0x3902630u);
+  story_hair_native.find_object = (void *)(rx + 0x3815190u);
+  story_hair_native.make_name = (void *)(rx + 0x38dab20u);
+  story_hair_native.set_texture = (void *)(rx + 0x386fce0u);
+  story_hair_native.get_texture = (void *)(rx + 0x38ac620u);
+  story_hair_native.native_set_hair = (void *)original;
+  *high_slot = *low_slot = (uintptr_t)mini_story_profile_set_hair_texture;
+  scene_runtime_note("mini story profile", "black Story hair material installed");
+}
+
 static int mini_story_profile_install_catalog(so_module *module) {
   const uintptr_t rx = (uintptr_t)module->load_virtbase;
   if (!mini_story_lab_guard(module, 0x3f05dfcu, 1240u, 0x9850147au) ||
@@ -217,6 +316,11 @@ static int mini_story_profile_install_catalog(so_module *module) {
       (uintptr_t)pes_story_montage_format_hook);
   for (unsigned i = 0; i < sizeof(slots) / sizeof(slots[0]); ++i)
     *slots[i] = (uintptr_t)mini_story_profile_load_model;
+  FILE *hair_pak = fopen("PesMobile/Content/Paks/PesMobile-StoryHair-Android_ETC1_P.pak", "rb");
+  if (hair_pak) {
+    fclose(hair_pak);
+    mini_story_profile_install_hair_color(module, classes[0], classes[1]);
+  }
   return 1;
 }
 

@@ -25,6 +25,17 @@ FOLDERS = {"CupLogos": (".png", 2_000_000),
 PLAYER_AUDIO_PREFIX = "commentary/players-v59"
 PLAYER_SEED = "commentary/players-v53.nxcp"
 REFEREE_TOKEN = "referee-probe.txt"
+PRODUCTION_ASSETS = {
+    "ExhibitionPreview/models.bin": 96 * 1024 * 1024,
+    "ExhibitionPreview/kits.bin": 64 * 1024 * 1024,
+    "ExhibitionPreview/motion.bin": 16 + 2 * 25 * 32 * 12 * 4,
+    "StoryPreview/player.mesh": 96 * 1024 * 1024,
+    "StoryPreview/appearance.bin": 16 + 256 * (4 + 32),
+    "MiniSoccer/arena.bin": 68,
+    "MiniSoccer/entrance.bin": 536,
+    "Audio/mini-court-v134.bin": 512 * 1024,
+}
+PRODUCTION_LIMITS = {name.lower(): limit for name, limit in PRODUCTION_ASSETS.items()}
 
 
 def normalize(name: str) -> str:
@@ -46,6 +57,8 @@ def checksum(data: bytes) -> int:
 def asset_limit(name: str) -> int:
     """Keep large payload exceptions confined to their runtime namespaces."""
     key = normalize(name)
+    if key in PRODUCTION_LIMITS:
+        return PRODUCTION_LIMITS[key]
     if key == PLAYER_SEED:
         return 8 * 1024 * 1024
     if key == REFEREE_TOKEN:
@@ -89,7 +102,8 @@ def collect(root: Path) -> dict[str, Path]:
             if not path.is_file() or path.suffix.lower() != suffix:
                 continue
             add(path, folder + "/" + path.name)
-    for name in ('Audio/manager-league-pcm-v96.acb','Audio/trophy-user-hca-v100.acb','Runtime/trophy.cfg'):
+    for name in ('Audio/manager-league-pcm-v96.acb','Audio/trophy-user-hca-v100.acb',
+                 'Runtime/trophy.cfg', *PRODUCTION_ASSETS):
         path=base/name
         if path.is_file():add(path,name)
     audio = base / "Commentary/players-v59/audio"

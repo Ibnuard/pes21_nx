@@ -44,7 +44,7 @@ class FrontdoorVisualTests(unittest.TestCase):
 
     def test_full_flow_fits_native_budgets_and_screen(self):
         # The C driver also checks a vertex-buffer canary and immutable input.
-        self.assertEqual(len(self.frames), 90)
+        self.assertEqual(len(self.frames), 98)
         for name, draws in self.frames.items():
             with self.subTest(frame=name):
                 self.assertLess(len(draws), 384)
@@ -53,6 +53,24 @@ class FrontdoorVisualTests(unittest.TestCase):
                     for value in box(d):
                         self.assertGreaterEqual(value, -.001)
                         self.assertLessEqual(value, 1.001)
+
+    def test_exhibition_models_flank_the_full_lineup_and_action_rail(self):
+        loading = self.frames['16a-exhibition-hub-loading']
+        frame = self.frames['16b-exhibition-hub-models']
+        players = [box(draw) for draw in frame if draw['texture'] in (87, 88)]
+        self.assertEqual(len(players), 2)
+        self.assertLess(players[0][2], .293)
+        self.assertGreater(players[1][0], .707)
+        self.assertAlmostEqual(players[0][0], 1 - players[1][2], places=4)
+        self.assertLess(max(player[1] for player in players), .08)
+        self.assertLess(max(player[3] for player in players), .784)
+        self.assertFalse(any(draw['texture'] in (87, 88) for draw in loading))
+        title_text = [draw for draw in frame if draw['kind'] == 1 and box(draw)[1] < .11]
+        self.assertEqual(len(title_text), 1)
+        self.assertGreater(box(title_text[0])[0], .40)
+        lineup = [box(draw) for draw in frame if draw['kind'] == 1 and
+                  .328 < box(draw)[1] < .74 and .293 < box(draw)[0] < .707]
+        self.assertEqual(len(lineup), 22)
 
     def test_story_experience_bar_fills_within_each_level(self):
         for frame, expected in (
@@ -128,11 +146,14 @@ class FrontdoorVisualTests(unittest.TestCase):
         for name in names:
             draws = self.frames[name]
             count = int(name.split('-')[2])
-            icons = [d for d in draws if d['kind'] == 2 and d['texture'] == 52 and .78 < box(d)[1] < .89]
+            icons = [d for d in draws if d['kind'] in (2, 4) and d['texture'] == 52 and .78 < box(d)[1] < .89]
             labels = [d for d in draws if d['kind'] == 1 and d['texture'] == 2 and .78 < box(d)[1] < .89]
             with self.subTest(frame=name):
                 self.assertEqual(len(icons), count)
                 self.assertEqual(len(labels), count)
+                self.assertEqual(sum(icon['color'][:3] == [1, 1, 1] for icon in icons), 1)
+                cells = [(round(icon['vertices'][2]*5), round(icon['vertices'][3]*5)) for icon in icons]
+                self.assertEqual(cells, [(1, 3), (2, 3), (0, 3), (4, 0), (3, 2)][:count])
                 width = (.93 - (count - 1) * .012) / count
                 for i, (icon, label) in enumerate(zip(icons, labels)):
                     ib, lb = box(icon), box(label)
@@ -153,7 +174,7 @@ class FrontdoorVisualTests(unittest.TestCase):
                            and not (name.startswith(('06b-', '06c-', '06d-', '06e-', '06f-',
                                                      '07a-', '07i-')) and box(d)[1] < .9)]
                 single = name in ('31-credits', '31a-playlist-info', '37-half-time-overview', '39-full-time-overview',
-                                  '44-results-missing-stats', '45-results-1080p')
+                                  '44-results-missing-stats', '45-results-1080p', '28b-story-pause-settings-locked')
                 self.assertGreaterEqual(len(helpers), 1 if single else 2)
                 self.assertLessEqual(len(helpers), 5)
                 if 'main-menu' in name or name == '24-portrait-crossfade':
@@ -181,7 +202,7 @@ class FrontdoorVisualTests(unittest.TestCase):
                 self.assertLess(b[2], .68)
                 self.assertGreater(b[1], .646)
                 self.assertLess(b[3], .723)
-                arrows = [d for d in draws if d['kind'] == 2 and d['texture'] == 51]
+                arrows = [d for d in draws if d['kind'] == 4 and d['texture'] == 51]
                 self.assertEqual(len(arrows), 2)
                 alpha = [d['color'][3] for d in arrows]
                 self.assertEqual(alpha, [.24, 1] if 'one' in name else
@@ -231,8 +252,10 @@ class FrontdoorVisualTests(unittest.TestCase):
     def test_adjustable_values_have_paired_arrows_without_numeric_pagination(self):
         for name, count in [('20-stadium', 6), ('21-stadium-last-row', 6),
                             ('22-general-settings', 6), ('23-general-settings-scroll', 6),
-                            ('30-video-settings', 3), ('29-pause-camera-settings', 4)]:
-            arrows = [d for d in self.frames[name] if d['texture'] == 51 and d['kind'] == 2]
+                            ('28a-pause-audio-settings', 6),
+                            ('30-video-settings', 6), ('30a-video-540p', 6),
+                            ('30b-video-1080p', 6), ('29-pause-camera-settings', 4)]:
+            arrows = [d for d in self.frames[name] if d['texture'] == 51 and d['kind'] == 4]
             with self.subTest(frame=name):
                 self.assertEqual(len(arrows), count * 2)
                 for left, right in zip(arrows[::2], arrows[1::2]):
@@ -243,6 +266,21 @@ class FrontdoorVisualTests(unittest.TestCase):
         self.assertNotIn('OF %u', self.source)
         self.assertNotIn('%u-%u', self.source)
         self.assertNotIn(' / %u', self.source)
+
+    def test_story_pause_locks_gameplay_and_exposes_audio_controls(self):
+        draws = self.frames['28b-story-pause-settings-locked']
+        arrows = [d for d in draws if d['texture'] == 51 and d['kind'] == 4]
+        self.assertEqual(len(arrows), 2)
+
+    def test_simple_headers_use_one_line_at_each_resolution(self):
+        for name in ('20-stadium', '22-general-settings', '29-pause-camera-settings',
+                     '30-video-settings', '30a-video-540p', '30b-video-1080p', '31-credits'):
+            with self.subTest(frame=name):
+                titles = [box(d) for d in self.frames[name]
+                          if d['kind'] == 1 and box(d)[1] < .16]
+                self.assertEqual(len(titles), 1)
+                self.assertGreater(titles[0][1], .028)
+                self.assertLess(titles[0][3], .128)
 
     def test_title_preserves_logo_alpha_and_has_one_start_prompt(self):
         draws = self.frames['01-title']

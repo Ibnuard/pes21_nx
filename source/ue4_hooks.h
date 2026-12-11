@@ -6,6 +6,7 @@ void pes_mini_story_used_shirts(uint32_t team, uint8_t used[100]);
 unsigned pes_mini_story_team_rating(uint32_t team);
 uint32_t pes_controller_pause_settings_focus(void);
 uint32_t pes_controller_pause_settings_count(void);
+int pes_controller_pause_settings_editable(uint32_t index);
 const char *pes_controller_pause_settings_title(void);
 const char *pes_controller_pause_settings_label(uint32_t index);
 const char *pes_controller_pause_settings_value(uint32_t index);
@@ -517,6 +518,8 @@ uint32_t pes_controller_2p_prematch_hub_button_count(void);
 #define PES_2P_PREMATCH_HUB_PAGE_KITS 1u
 #define PES_2P_PREMATCH_HUB_PAGE_STADIUM 2u
 int pes_controller_2p_prematch_hub_active(void);
+int pes_controller_exhibition_hub_preview(void);
+uint64_t pes_controller_exhibition_hub_preview_key(uint32_t side, uint32_t *line);
 int pes_controller_2p_transition_active(void);
 uint32_t pes_controller_pause_transition(void);
 int pes_controller_gameplan_bench_locked(uint32_t pad, uint32_t index);

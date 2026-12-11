@@ -86,6 +86,7 @@ Subsystem notes and historical implementation audits live here.
 
 ## Runtime, controls, and UI
 
+- [Replay composition and native pause volume controls v172](REPLAY_PAUSE_AUDIO_V172.md)
 - [Native directional skill controls v130](NATIVE_SKILL_CONTROLS_V130.md)
 - [COM ownership and native input ABI v130](COM_DEFENCE_V130.md)
 - [Local FL26 gameplay comparison and port limits v130](FL26_GAMEPLAY_COMPARISON_V130.md)

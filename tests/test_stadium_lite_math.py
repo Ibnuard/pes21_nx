@@ -224,12 +224,15 @@ int main(){
         source=(ROOT/'source/ue4_hooks.c').read_text()
         build_and_run(cc,'#include <stdint.h>\n#include <assert.h>\n'
             'static uint32_t main_menu_video_graphics,exhibition_settings_time_zone;\n'
+            'enum { VIDEO_SHADOWS }; static unsigned shadow;\n'
+            'static unsigned video_override(unsigned row) { assert(row==VIDEO_SHADOWS); return shadow; }\n'
             +function(source,'pes_controller_stadium_is_day')
             +function(source,'pes_controller_roof_shadow_enabled')
             +function(source,'pes_controller_day_stadium_lite_enabled')+r'''
 int main(){for(unsigned q=0;q<4;q++)for(unsigned t=0;t<2;t++){
  main_menu_video_graphics=q;exhibition_settings_time_zone=t;
- assert(pes_controller_day_stadium_lite_enabled()==(q==2 && t==0));
+ for(shadow=0;shadow<4;shadow++)
+  assert(pes_controller_day_stadium_lite_enabled()==(q==2 && t==0 && shadow==0));
 }}
 ''')
         entry=function(source,'pes_exhibition_match_setup_data_entry')

@@ -106,16 +106,23 @@ static void ml_ui_art(MasterLeagueRender *ui,uint32_t sprite,
   *quads+=emit_image_rect_uv(x*screen_width,y*screen_height,w*screen_width,h*screen_height,
       u,v,u+uw,v+vh,verts+*quads*24);
 }
+/* All navigation symbols use square alpha masks. White selected glyphs can
+ * use the ordinary image pass; other surfaces tint the same glyph navy. */
+static void ml_ui_symbol(MasterLeagueRender *ui,GLuint texture,unsigned slot,unsigned columns,
+    unsigned rows,float x,float y,float h,int ink,float alpha,GLfloat *verts,int *quads) {
+  if(slot>=columns*rows)return;
+  MlDraw *d=ml_ui_draw(ui,*quads,ink==-1 ? 2 : 4);
+  if(!d)return;
+  d->texture=texture;
+  if(ink!=-1) { d->color[0]=.036f;d->color[1]=.067f;d->color[2]=.145f; }
+  d->color[3]=alpha;
+  const float u=(float)(slot%columns)/columns,v=(float)(slot/columns)/rows;
+  const float box=h*screen_height;
+  *quads+=emit_image_rect_uv(x*screen_width,y*screen_height,box,box,
+      u,v,u+1.f/columns,v+1.f/rows,verts+*quads*24);
+}
 static void ml_ui_icon(MasterLeagueRender *ui,uint32_t sprite,float x,float y,float h,GLfloat *verts,int *quads) {
-  MlDraw *d=ml_ui_draw(ui,*quads,2);if(!d)return;d->texture=gl.master_league_icons_tex;
-  /* The handshake crosses the nominal 2x2 cell boundary. Use artwork-safe
-   * bounds, not a half-texture crop that leaks its tip into the empty state. */
-  const float u=sprite==3u ? .56f : (sprite%2u)*.5f,v=(sprite/2u)*.5f;
-  const float uw=sprite==3u ? .44f : sprite==2u ? .53f : .5f,vh=.5f;
-  const float box=h*screen_height,iw=box*fminf(1.f,uw/vh),ih=box*fminf(1.f,vh/uw);
-  if(sprite==3u)d->color[3]=.58f;
-  *quads+=emit_image_rect_uv(x*screen_width+(box-iw)*.5f,y*screen_height+(box-ih)*.5f,iw,ih,
-      u,v,u+uw,v+vh,verts+*quads*24);
+  ml_ui_symbol(ui,gl.master_league_icons_tex,sprite,2,2,x,y,h,-2,sprite==3u ? .58f : 1.f,verts,quads);
 }
 static void ml_ui_frame(MasterLeagueRender *ui,float x,float y,float w,float h,
     int selected,GLfloat *verts,int *quads) {
@@ -125,27 +132,16 @@ static void ml_ui_frame(MasterLeagueRender *ui,float x,float y,float w,float h,
     ml_ui_rect(ui,x-.0025f,y-.004f,w+.005f,h+.008f,0,.68f,.92f,1,-1,0,1,verts,quads);
   }
 }
-static void ml_ui_emblem(MasterLeagueRender *ui,uint32_t sprite,float x,float y,float h,GLfloat *verts,int *quads) {
-  MlDraw *d=ml_ui_draw(ui,*quads,2);if(!d)return;d->texture=gl.master_league_emblems_tex;
-  const float u=(sprite%2u)*.5f+.006f,v=(sprite/2u)*.5f+.006f;
-  *quads+=emit_image_rect_uv(x*screen_width,y*screen_height,h*screen_height,h*screen_height,
-    u,v,u+.488f,v+.488f,verts+*quads*24);
+static void ml_ui_emblem(MasterLeagueRender *ui,uint32_t sprite,float x,float y,float h,int ink,GLfloat *verts,int *quads) {
+  ml_ui_symbol(ui,gl.master_league_emblems_tex,sprite,2,2,x,y,h,ink,1.f,verts,quads);
+}
+static void ml_ui_header_icon_ink(MasterLeagueRender *ui,uint32_t icon,float x,float y,float h,int ink,
+    GLfloat *verts,int *quads) {
+  if(icon && icon<=ML_HEADER_QUESTS)
+    ml_ui_symbol(ui,gl.master_league_headers_tex,icon-1u,5,5,x,y,h,ink,1.f,verts,quads);
 }
 static void ml_ui_header_icon(MasterLeagueRender *ui,uint32_t icon,float x,float y,float h,GLfloat *verts,int *quads) {
-  if(!icon || icon>16u)return;
-  MlDraw *d=ml_ui_draw(ui,*quads,2);if(!d)return;d->texture=gl.master_league_headers_tex;
-  /* Equal transparent 288x288 canvases centred around the complete symbols.
-   * Keep the original artwork; sample the square, not a tight rectangular crop.
-   * The matching reusable atlas regions live in header-icons-v8.json. */
-  static const uint16_t bounds[16][4]={
-    {28,45,316,333},{333,50,621,338},{639,50,927,338},{948,55,1236,343},
-    {33,339,321,627},{333,342,621,630},{649,338,937,626},{952,337,1240,625},
-    {30,630,318,918},{332,631,620,919},{635,625,923,913},{949,625,1237,913},
-    {28,920,316,1208},{337,915,625,1203},{636,914,924,1202},{946,911,1234,1199}
-  };
-  const uint16_t *b=bounds[icon-1u];const float box=h*screen_height;
-  *quads+=emit_image_rect_uv(x*screen_width,y*screen_height,box,box,
-      b[0]/1254.f,b[1]/1254.f,b[2]/1254.f,b[3]/1254.f,verts+*quads*24);
+  ml_ui_header_icon_ink(ui,icon,x,y,h,-1,verts,quads);
 }
 static uint32_t ml_ui_page_icon(MlPage page) {
   switch(page) {
@@ -274,7 +270,7 @@ static void ml_ui_row(MasterLeagueRender *ui,const MlViewRow *row,float x,float 
   const float icon_h=fminf(h-.012f,.061f),icon_w=icon_h*screen_height/screen_width;
   const int has_icon=row->badge || row->portrait || row->rating || row->league_logo || row->emblem;
   const float icon_span=has_icon ? icon_w+.010f+(row->badge && row->portrait ? icon_w+.008f : 0.f) : 0.f;
-  if(row->emblem && !row->badge && !row->portrait)ml_ui_emblem(ui,row->emblem-1u,x+.010f,y+(h-icon_h)*.5f,icon_h,verts,quads);
+  if(row->emblem && !row->badge && !row->portrait)ml_ui_emblem(ui,row->emblem-1u,x+.010f,y+(h-icon_h)*.5f,icon_h,ink,verts,quads);
   if(row->badge && !row->league_logo)ml_ui_image(ui,gl.badge_tex,row->badge,
       x+.010f+(row->portrait ? icon_w+.008f : 0.f),y+(h-icon_h)*.5f,icon_w,icon_h,verts,quads);
   if(row->portrait || row->rating) {
@@ -673,10 +669,10 @@ static void ml_ui_story(MasterLeagueRender *ui,float slide,GLfloat *verts,int *q
     ml_ui_center_text(ui,s->competition,hx+.02f,.709f,hw-.04f,.030f,.0236f,0,-1,verts,quads);
   }else {
     if(s->club_badge)ml_ui_image(ui,gl.badge_tex,s->club_badge,hx+.143f,.402f,.114f,.203f,verts,quads);
-    if(v->feed_index==3u)ml_ui_icon(ui,2u,hx+.273f,.536f,.097f,verts,quads);
+    if(v->feed_index==3u)ml_ui_symbol(ui,gl.master_league_icons_tex,2u,2,2,hx+.273f,.536f,.097f,-1,1.f,verts,quads);
     ml_ui_center_text(ui,v->club_name,hx+.016f,.644f,hw-.032f,.073f,.0333f,0,-1,verts,quads);
   }
-  ml_ui_emblem(ui,v->feed_index==0u ? 2u : v->feed_index==2u ? 0u : 3u,rx+rw-.051f,.305f,.075f,verts,quads);
+  ml_ui_emblem(ui,v->feed_index==0u ? 2u : v->feed_index==2u ? 0u : 3u,rx+rw-.051f,.305f,.075f,-2,verts,quads);
   ml_ui_text(ui,s->headline,rx,.316f,rw-.065f,.043f,0,-2,0,1,verts,quads);
   float summary_x=rx;
   if(v->feed_index==0u && s->nation_badge) {
@@ -773,8 +769,8 @@ static void ml_ui_chrome(MasterLeagueRender *ui,const MlView *v,GLfloat *verts,i
   ml_ui_art(ui,0,.03f,.03f,.94f,.133f,verts,quads);
   const float tx=v->badge ? .119f : .057f;
   if(v->badge) ml_ui_image(ui,gl.badge_tex,v->badge,.050f,.052f,.051f,.091f,verts,quads);
-  ml_ui_text(ui,v->title,tx,.049f,v->annual_budget[0] ? .49f : .80f,.0472f,1,-1,0,1,verts,quads);
-  ml_ui_text(ui,v->caption[0] ? v->caption : "YOUR CLUB. YOUR CAREER.",tx,.114f,v->annual_budget[0] ? .52f : .80f,.0278f,2,-1,0,1,verts,quads);
+  ml_ui_text(ui,v->title,tx,v->caption[0] ? .049f : .074f,v->annual_budget[0] ? .49f : .80f,.0472f,1,-1,0,1,verts,quads);
+  if(v->caption[0]) ml_ui_text(ui,v->caption,tx,.114f,v->annual_budget[0] ? .52f : .80f,.0278f,2,-1,0,1,verts,quads);
   if(v->annual_budget[0]) {
     ml_ui_text(ui,"ANNUAL BUDGET",.667f,.057f,.13f,.0222f,2,-1,0,1,verts,quads);
     ml_ui_text(ui,v->annual_budget,.667f,.098f,.14f,.0306f,0,-1,0,1,verts,quads);

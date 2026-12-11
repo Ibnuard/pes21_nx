@@ -44,6 +44,7 @@ static pthread_cond_t barrier_cond=PTHREAD_COND_INITIALIZER;
 static struct {int valid;} roof_uniforms[1];
 static unsigned gl_upload_budget;
 static EGLSurface main_window_surface;
+static void *main_present_window;
 static EGLContext next_context=(void*)100;
 typedef struct {int magic;} FakePbuffer;
 #define debugPrintf(...) ((void)0)

@@ -16,7 +16,7 @@ _Static_assert(sizeof(MiniPreviewAsset) == 16, "preview file index row size");
 _Static_assert(sizeof(MiniPreviewVertex) == 28, "preview vertex size");
 
 void mini_player_preview_free(MiniPlayerPreview *model) {
-  if (model->file) fclose(model->file);
+  if (model->bank.file) fclose(model->bank.file);
   for (unsigned i = 0u; i < 4u; ++i) {
     free(model->parts[i].vertices);
     free(model->parts[i].texture);
@@ -37,11 +37,10 @@ static int preview_load_part(MiniPlayerPreview *model, unsigned slot, unsigned a
   const int share_texture = part->texture && model->assets[part->asset].texture == entry->texture;
   MiniPreviewVertex *vertices = malloc(entry->count * sizeof(*vertices));
   uint8_t *texture = share_texture ? part->texture : malloc(PREVIEW_TEXTURE_BYTES);
-  FILE *file = model->file;
-  int valid = vertices && texture && !fseek(file, entry->vertices, SEEK_SET) &&
-      fread(vertices, sizeof(*vertices), entry->count, file) == entry->count &&
-      (share_texture || (!fseek(file, entry->texture, SEEK_SET) &&
-          fread(texture, 1u, PREVIEW_TEXTURE_BYTES, file) == PREVIEW_TEXTURE_BYTES));
+  int valid = vertices && texture &&
+      nx_asset_read_range(&model->bank, entry->vertices, vertices, entry->count*sizeof(*vertices)) &&
+      (share_texture || nx_asset_read_range(&model->bank, entry->texture, texture,
+                                           PREVIEW_TEXTURE_BYTES));
   for (uint32_t i = 0u; valid && i < entry->count; ++i) valid = preview_vertex_valid(&vertices[i]);
   if (!valid) {
     free(vertices);
@@ -56,20 +55,19 @@ static int preview_load_part(MiniPlayerPreview *model, unsigned slot, unsigned a
 
 int mini_player_preview_load(MiniPlayerPreview *model, const char *path) {
   MiniPreviewHeader header;
-  FILE *file = fopen(path, "rb");
-  if (!file) return 0;
-  model->file = file;
-  if (fread(&header, sizeof(header), 1u, file) != 1u ||
+  model->bank = nx_asset_open_production(path, MINI_PREVIEW_MESH_LIMIT);
+  if (!model->bank.file) return 0;
+  if (!nx_asset_read_range(&model->bank, 0, &header, sizeof(header)) ||
       memcmp(header.magic, "FNXSP151", sizeof(header.magic)) != 0 ||
       header.faces < MINI_STORY_FACE_COUNT || header.faces > MINI_STORY_APPEARANCE_LIMIT ||
       header.hairstyles < MINI_STORY_HAIR_COUNT || header.hairstyles > MINI_STORY_APPEARANCE_LIMIT)
     goto invalid;
   const unsigned parts = 1u + header.faces + header.hairstyles;
-  if (fread(model->assets, sizeof(model->assets[0]), parts, file) != parts || fseek(file, 0, SEEK_END))
+  if (!nx_asset_read_range(&model->bank, sizeof(header), model->assets,
+                           parts*sizeof(model->assets[0])))
     goto invalid;
-  const long length = ftell(file);
+  const size_t length = model->bank.size;
   const size_t first = sizeof(header) + parts * sizeof(model->assets[0]);
-  if (length < 0 || (size_t)length < first || (unsigned long)length > INT32_MAX) goto invalid;
   for (unsigned i = 0u; i < parts; ++i) {
     const MiniPreviewAsset *entry = &model->assets[i];
     if (!entry->count || entry->count % 3u || entry->count > 48000u ||
@@ -88,6 +86,10 @@ invalid:
 }
 
 typedef struct { float x, y, z; } PreviewPoint;
+
+int mini_player_preview_select_face(MiniPlayerPreview *model, unsigned face) {
+  return face < model->faces && preview_load_part(model, 2u, 2u+face);
+}
 
 static PreviewPoint preview_project(const MiniPreviewVertex *v, float width, float height,
     MiniPreviewFraming framing) {
@@ -120,10 +122,10 @@ static void preview_triangle(const uint8_t *texture, const MiniPreviewVertex *tr
   const int right = (int)fminf(MINI_PREVIEW_SIZE-1, ceilf(fmaxf(a.x, fmaxf(b.x, c.x))));
   const int top = (int)fmaxf(0.f, floorf(fminf(a.y, fminf(b.y, c.y))));
   const int bottom = (int)fminf(MINI_PREVIEW_SIZE-1, ceilf(fmaxf(a.y, fmaxf(b.y, c.y))));
-  // EditHair uses the shared atlas directly for HairBaseColor, with a 0.333 mask.
+  // Match the black atlas applied to the native Story material, including its mask.
   const int hair = triangle->tint == 4u;
   static const float tints[][3] = {{1.f,1.f,1.f}, {1.f,1.f,1.f},
-      {.25f,.45f,.94f}, {.11f,.19f,.35f}, {1.f,1.f,1.f}};
+      {.25f,.45f,.94f}, {.11f,.19f,.35f}, {.16f,.16f,.16f}};
   const float *tint = triangle->tint == 1u ? skin : tints[triangle->tint];
   const float inverse = 1.f/area;
   for (int y = top; y <= bottom; ++y) {
@@ -158,7 +160,7 @@ void mini_player_preview_render(MiniPlayerPreview *model, const MiniStoryPlayer 
   memset(rgba, 0, MINI_PREVIEW_SIZE*MINI_PREVIEW_SIZE*4u);
   for (size_t i = 0u; i < MINI_PREVIEW_SIZE*MINI_PREVIEW_SIZE; ++i) depth[i] = -100.f;
   const unsigned face = profile->face < model->faces ? profile->face : 0u;
-  if (!preview_load_part(model, 2u, 2u+face)) preview_load_part(model, 2u, 2u);
+  if (!mini_player_preview_select_face(model, face)) mini_player_preview_select_face(model, 0u);
   const unsigned hair = profile->hair;
   const int has_hair = hair && hair < model->hairstyles &&
       preview_load_part(model, 3u, 1u+model->faces+hair);

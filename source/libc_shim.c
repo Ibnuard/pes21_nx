@@ -1431,11 +1431,9 @@ void ANativeWindow_release_fake(void *win) {
 
 int ANativeWindow_setBuffersGeometry_fake(void *win, int w, int h, int format) {
   (void)format;
-  // The engine's viewport/render targets follow its requested buffer size.
-  // NWindow stretches that buffer to the Switch display. Enlarging only the
-  // buffer leaves an unrendered top/right margin, not a higher-resolution game.
-  const int target_w = w > 0 ? w : screen_width;
-  const int target_h = h > 0 ? h : screen_height;
+  const int main_window = win == nwindowGetDefault();
+  const int target_w = !main_window && w > 0 ? w : screen_width;
+  const int target_h = !main_window && h > 0 ? h : screen_height;
   debugPrintf("ANativeWindow_setBuffersGeometry requested=%dx%d applied=%dx%d\n",
               w, h, target_w, target_h);
   if (target_w > 0 && target_h > 0)

@@ -55,7 +55,7 @@ static void mini_intro_scene(void *entrance) {
   if (!entrance || !__atomic_load_n(&mini_intro_loaded, __ATOMIC_ACQUIRE) ||
       !*(void **)((uint8_t *)entrance + 8)) {
     fatal_error("MINI SOCCER INTRO UNAVAILABLE\n\n"
-        "Install the matching MiniSoccer folder with this experimental build.\n"
+        "Install the matching FootballNX.assets with this build.\n"
         "See scene-runtime.log for the entrance check.");
     return;
   }
@@ -77,12 +77,12 @@ static uintptr_t *mini_intro_vtable_slot(so_module *module, const char *name,
 }
 static void mini_soccer_intro_install(so_module *module) {
   mini_soccer_set_capability(MINI_SOCCER_CAP_INTRO, 0);
-  FILE *file = fopen("MiniSoccer/entrance.bin", "rb");
-  if (!file) return;
-  int valid = fread(mini_intro_table, 1, sizeof(mini_intro_table), file) == sizeof(mini_intro_table);
-  valid = valid && fgetc(file) == EOF && !ferror(file);
-  if (fclose(file) != 0) valid = 0;
-  if (!valid || mini_intro_hash(mini_intro_table, sizeof(mini_intro_table)) != MINI_INTRO_TABLE_FNV) return;
+  size_t size;
+  void *data = nx_asset_read_production("MiniSoccer/entrance.bin", sizeof(mini_intro_table), &size);
+  const int valid = size == sizeof(mini_intro_table) && mini_intro_hash(data, size) == MINI_INTRO_TABLE_FNV;
+  if (valid) memcpy(mini_intro_table, data, size);
+  free(data);
+  if (!valid) return;
 #define MINI_INTRO_BIND(target, symbol, size, hash) do { \
   target = (void *)mini_pitch_guard_symbol(module, symbol, size, hash); \
   if (!target) return; \

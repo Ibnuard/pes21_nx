@@ -248,12 +248,6 @@ static int referee_probe_native_kickoff(const void *registry) {
   if(status<1u || status>3u || restart>7u)return -1;
   return restart==1u && status!=1u;
 }
-static uint32_t referee_probe_quality(void) {
-  const uint32_t native=referee_quality_original();
-  /* Native 0/3 = lowest, 1 = low, 2 = high. Never upgrade a low setting or
-   * mutate the global option. The override lives on this callback's thread. */
-  return referee_render_scope && native==2u?1u:native;
-}
 static void referee_probe_queue_player(void *manager,void *model) {
   if(referee_queue_scope && model)
     __atomic_store_n(&referee_owned_ue,(uintptr_t)model,__ATOMIC_RELEASE);
@@ -860,7 +854,6 @@ static void install_referee_probe(so_module *module) {
   const uintptr_t render_plt = (uintptr_t)module->load_base + 0x391e900;
   const uintptr_t queue_player_plt = (uintptr_t)module->load_base + 0x384ebc0;
   const uintptr_t load_player_plt = (uintptr_t)module->load_base + 0x3884f40;
-  const uintptr_t quality_plt = (uintptr_t)module->load_base + 0x3860db0;
   const uint32_t draw_words[] = {0xd002e370,0xf9440211,0x91200210,0xd61f0220};
   const uint32_t create_words[] = {0x9002e3b0,0xf9436611,0x911b2210,0xd61f0220};
   const uint32_t loaded_words[] = {0x9002e5f0,0xf9438a11,0x911c4210,0xd61f0220};
@@ -877,7 +870,6 @@ static void install_referee_probe(so_module *module) {
   const uint32_t render_words[] = {0xf002e170,0xf9436e11,0x911b6210,0xd61f0220};
   const uint32_t queue_player_words[] = {0xf002e4b0,0xf9441e11,0x9120e210,0xd61f0220};
   const uint32_t load_player_words[] = {0x9002e3f0,0xf944fe11,0x9127e210,0xd61f0220};
-  const uint32_t quality_words[] = {0xd002e470,0xf9449a11,0x9124c210,0xd61f0220};
   if (memcmp((void *)draw_plt, draw_words, 16) ||
       memcmp((void *)create_plt, create_words, 16) ||
       memcmp((void *)loaded_plt, loaded_words, 16) ||
@@ -893,8 +885,7 @@ static void install_referee_probe(so_module *module) {
       memcmp((void *)demo_plt, demo_words, 16) ||
       memcmp((void *)render_plt,render_words,16) ||
       memcmp((void *)queue_player_plt,queue_player_words,16) ||
-      memcmp((void *)load_player_plt,load_player_words,16) ||
-      memcmp((void *)quality_plt,quality_words,16)) return;
+      memcmp((void *)load_player_plt,load_player_words,16)) return;
 #define REFEREE_BIND(target, symbol) do { \
   target = (void *)so_try_find_addr_rx(module, symbol); \
   if (!target) return; \
@@ -960,7 +951,6 @@ static void install_referee_probe(so_module *module) {
   hook_arm64(render_plt,(uintptr_t)referee_probe_render_update);
   hook_arm64(queue_player_plt,(uintptr_t)referee_probe_queue_player);
   hook_arm64(load_player_plt,(uintptr_t)referee_probe_load_player);
-  hook_arm64(quality_plt,(uintptr_t)referee_probe_quality);
   referee_probe_enabled = 1;
   referee_probe_note(referee_animation_bank.version==4 ?
       "Referee v54 native PES21 motions armed; PC live-target bounds, native match events." :

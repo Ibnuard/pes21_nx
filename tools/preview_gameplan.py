@@ -47,7 +47,7 @@ int main(void) {
   initialize_gl();gl.frontdoor_flat_tex=70;gl.frontdoor_panels_tex=76;gl.gameplan_icons_tex=77;
   for(int left=0;left<2;left++) {
     GLfloat vertices[48];int count=0;MasterLeagueRender pair={0};
-    editor_foot_pair(&pair,left,.2f,.5f,vertices,&count);
+    editor_foot_pair(&pair,left,.2f,.5f,-2,vertices,&count);
     assert(count==2 && pair.draw_count==2);
     assert(pair.draws[0].color[3]==(left?1.f:.20f));
     assert(pair.draws[1].color[3]==(left?.20f:1.f));

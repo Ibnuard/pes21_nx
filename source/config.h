@@ -9,6 +9,8 @@
 #ifndef __CONFIG_H__
 #define __CONFIG_H__
 
+#include "video_settings.h"
+
 // libUE4 plus the two Konami support libraries occupy about 159 MiB after ELF
 // loading. Leave headroom for alignment and future binary variants.
 #define MEMORY_SO_MB 224
@@ -28,13 +30,12 @@ extern int screen_width;
 extern int screen_height;
 
 typedef struct {
-  int screen_width;
-  int screen_height;
   int trilinear_filter;
   int show_fps;
   int fuzzy_seek;
   int force_gles;
   int custom_playlist;
+  int video[VIDEO_ROW_COUNT - VIDEO_RESOLUTION];
 } Config;
 
 extern Config config;
