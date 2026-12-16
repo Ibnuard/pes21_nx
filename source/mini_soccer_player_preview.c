@@ -53,7 +53,7 @@ static int preview_load_part(MiniPlayerPreview *model, unsigned slot, unsigned a
   return 1;
 }
 
-int mini_player_preview_load(MiniPlayerPreview *model, const char *path) {
+static int preview_open(MiniPlayerPreview *model, const char *path) {
   MiniPreviewHeader header;
   model->bank = nx_asset_open_production(path, MINI_PREVIEW_MESH_LIMIT);
   if (!model->bank.file) return 0;
@@ -75,12 +75,29 @@ int mini_player_preview_load(MiniPlayerPreview *model, const char *path) {
         (uint64_t)entry->vertices + entry->count * sizeof(MiniPreviewVertex) > (uint64_t)length ||
         (uint64_t)entry->texture + PREVIEW_TEXTURE_BYTES > (uint64_t)length) goto invalid;
   }
-  if (!preview_load_part(model, 0u, 0u) || !preview_load_part(model, 1u, 1u) ||
-      !preview_load_part(model, 2u, 2u)) goto invalid;
   model->faces = header.faces;
   model->hairstyles = header.hairstyles;
   return 1;
 invalid:
+  mini_player_preview_free(model);
+  return 0;
+}
+
+int mini_player_preview_load(MiniPlayerPreview *model, const char *path) {
+  if (!preview_open(model, path)) return 0;
+  if (preview_load_part(model, 0u, 0u) && preview_load_part(model, 1u, 1u) &&
+      preview_load_part(model, 2u, 2u)) return 1;
+  mini_player_preview_free(model);
+  return 0;
+}
+
+int mini_player_preview_load_head(MiniPlayerPreview *model, const char *path,
+                                 unsigned face, unsigned hair) {
+  if (!preview_open(model, path)) return 0;
+  if (face >= model->faces) face = 0;
+  if (hair >= model->hairstyles) hair = 0;
+  if (preview_load_part(model, 2u, 2u + face) &&
+      (!hair || preview_load_part(model, 3u, 1u + model->faces + hair))) return 1;
   mini_player_preview_free(model);
   return 0;
 }

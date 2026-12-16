@@ -40,6 +40,10 @@ class CommentaryPolicyTests(unittest.TestCase):
         source += c_array("base", BASE) + c_array("patch", PATCH) + c_array("target", TARGET)
         if wrappers:
             source += f'#include "{(ROOT / "source/trophy_audio_policy.h").as_posix()}"\n'
+            source += ('static int manager_league_audio_plain_hca_header(const void *first, '
+                       'uint32_t first_size, const void *second, uint32_t second_size) {\n'
+                       '  (void)first; (void)first_size; (void)second; (void)second_size; return 0;\n'
+                       '}\n')
             start = HOOKS.index("static uint32_t team_commentary_indonesia_slot;")
             end = HOOKS.index("\n#ifdef DEBUG_LOG\nstatic int32_t (*sound_cinf_play_original)", start)
             source += HOOKS[start:end]

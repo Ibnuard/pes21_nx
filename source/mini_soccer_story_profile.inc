@@ -20,6 +20,7 @@ static struct {
 
 static uint64_t story_profile_match_key;
 static __thread uint32_t story_profile_draw_choice;
+static __thread uint8_t cyol_draw_skin = UINT8_MAX;
 uintptr_t story_profile_montage_resume, story_profile_montage_format;
 extern void pes_story_montage_format_hook(void);
 const uint16_t story_profile_montage_base_format[] =
@@ -211,12 +212,25 @@ static void mini_story_profile_apply(void *record, const MiniStoryPlayer *profil
       story_profile_native.set_data(record, data_kind[i], ratings[i]);
 }
 
+static void cyol_apply_player(void *record, const CyolPlayer *player) {
+  MiniStoryPlayer profile = {.height = player->height, .weight = player->weight};
+  snprintf(profile.name, sizeof(profile.name), "%s", player->name);
+  uint8_t ratings[MINI_STORY_RATING_COUNT];
+  for (unsigned i = 0; i < MINI_STORY_RATING_COUNT; ++i) ratings[i] = player->overall;
+  if (story_profile_native.set_data) {
+    mini_story_profile_apply(record, &profile, ratings);
+  }
+}
+
 static void mini_story_profile_draw(void *config, void *load) {
   uint32_t id = 0u;
   if (load) memcpy(&id, (const uint8_t *)load + 4u, sizeof(id));
   const uint64_t key = __atomic_load_n(&story_profile_match_key, __ATOMIC_ACQUIRE);
   const uint32_t previous = story_profile_draw_choice;
+  const uint8_t previous_skin = cyol_draw_skin;
+  cyol_draw_skin = UINT8_MAX;
   story_profile_draw_choice = id && (uint32_t)(key >> 32) == id ? (uint32_t)key : 0u;
+  if (!story_profile_draw_choice) story_profile_draw_choice = cyol_match_player_choice(id, &cyol_draw_skin);
   story_profile_native.draw(config, load);
   if (config && story_profile_draw_choice && story_profile_native.assign_name) {
     const uint32_t choice = story_profile_draw_choice - 1u;
@@ -230,6 +244,7 @@ static void mini_story_profile_draw(void *config, void *load) {
     }
   }
   story_profile_draw_choice = previous;
+  cyol_draw_skin = previous_skin;
 }
 
 static bool mini_story_profile_get_appearance(void *record, void *output) {
@@ -244,7 +259,7 @@ static bool mini_story_profile_get_appearance(void *record, void *output) {
   static const uint8_t hair_lengths[] = {0u, 1u, 2u, 3u};
   _Alignas(16) uint8_t appearance[0x48] = {0};
   story_profile_native.defaults(appearance, 0u);
-  uint32_t value = skin_presets[face];
+  uint32_t value = cyol_draw_skin < 6u ? cyol_draw_skin + 1u : skin_presets[face];
   story_profile_native.skin(appearance, &value);
   value = face + 1u;
   story_profile_native.face(appearance, &value);

@@ -34,6 +34,8 @@ static void main_menu_activate_story_match(void);
 #include "scoreboard_aggregate_policy.h"
 #include "prematch_kit_navigation.h"
 #include "exhibition_hub_preview.h"
+#include "custom_leagues.h"
+#include "badge_atlas.h"
 #include "mini_soccer_player_preview.h"
 #include "master_league_frontend.h"
 #include "manager_league_dummy.h"
@@ -2375,7 +2377,7 @@ enum {
   MAIN_MENU_2P_TRANSITION_VS = 2,
 };
 
-#define MAIN_MENU_2P_LEAGUE_COUNT exhibition_selection_group_count()
+#define MAIN_MENU_2P_LEAGUE_COUNT exhibition_team_category_count()
 #define MAIN_MENU_2P_TEAM_VISIBLE_ROWS 5u
 
 enum {
@@ -2444,6 +2446,15 @@ static void main_menu_2p_native_uniform_track_init(void);
 static void main_menu_2p_native_uniform_select(uint32_t side);
 static void main_menu_2p_uniform_preview_clear_pending(void);
 static void main_menu_2p_uniform_preview_load(uint32_t side);
+static int cyol_prepare_fixture(void);
+static int cyol_seed_formation(void);
+static uint32_t cyol_match_player_choice(uint32_t native, uint8_t *skin);
+static void cyol_apply_player(void *record, const CyolPlayer *player);
+static int cyol_match_players(void *match, uint32_t side, int capture);
+static const CyolPlayer *cyol_fixture_player(uint32_t side, uint32_t id);
+static int cyol_publish_team_name(void *match, uint32_t side);
+static uint32_t match_tmpdb_player_raw_data_id(const void *player);
+static uint32_t match_player_data_id(uint32_t id);
 static int main_menu_require_two_controller_slots(int preserve_match_ui);
 static void native_lab_assign_matchplan_pads(void *data);
 static int exhibition_gameplan_open_custom(void);
@@ -2454,10 +2465,15 @@ static const char *exhibition_team_name(uint32_t team_id);
 #include "manager_league_native_plan.inc"
 
 static uint32_t exhibition_physical_team_raw(uint32_t logical_team_id) {
+  if (cyol_team(logical_team_id)) return cyol_native_team(logical_team_id);
   return exhibition_team_catalog_physical(logical_team_id);
 }
 
 static uint32_t exhibition_logical_team_id(uint32_t team_id) {
+  if (__atomic_load_n(&exhibition_session_active, __ATOMIC_ACQUIRE)) {
+    const CyolTeam *custom = cyol_match_team_by_native(team_id < (1u << 14) ? team_id : team_id >> 14);
+    if (custom) return custom->id;
+  }
   uint32_t logical = exhibition_team_catalog_logical(team_id);
   if (logical)
     return logical;
@@ -2508,9 +2524,23 @@ static void exhibition_nested_back_expire(void) {
   }
 }
 
+static ExhibitionTeamCategory cyol_categories[CYOL_LEAGUES];
+static int cyol_runtime_ready;
+static _Alignas(4) uint32_t cyol_uniform_kind[2];
+
+static unsigned cyol_selector_count(void) {
+  return !cyol_runtime_ready || mini_soccer_active() ? 0u : cyol_league_count();
+}
+
+static uint32_t exhibition_team_category_count(void) {
+  return exhibition_selection_group_count() + cyol_selector_count();
+}
+
 static const ExhibitionTeamCategory *exhibition_team_category_at(
     uint32_t index) {
-  return exhibition_selection_group_at(index);
+  const uint32_t stock = exhibition_selection_group_count();
+  if (index < stock) return exhibition_selection_group_at(index);
+  return index - stock < cyol_selector_count() ? &cyol_categories[index - stock] : NULL;
 }
 
 static const ExhibitionTeamCategory *exhibition_team_category(void) {
@@ -2553,6 +2583,8 @@ static const ExhibitionTeamCategory *main_menu_2p_team_selector_category(
 }
 
 static uint32_t main_menu_2p_team_selector_badge_for_team(uint32_t team_id) {
+  const unsigned custom = cyol_team_logo(team_id);
+  if (custom != UINT32_MAX) return BADGE_ATLAS_SLOTS + custom;
   return exhibition_team_catalog_badge(team_id);
 }
 
@@ -2652,7 +2684,20 @@ static void main_menu_2p_team_selector_refresh_ratings(void) {
     uint32_t defence = 0;
     uint32_t grade_half_steps = 0;
     uint32_t position_average = 0;
-    if (team_id && exhibition_pesdb_team_rating(
+    const CyolTeam *custom = cyol_team(team_id);
+    if (custom) {
+      uint32_t sum[3] = {0}, count[3] = {0};
+      for (unsigned i = 1; i < 11; ++i) {
+        const CyolPlayer *player = &custom->players[i];
+        const unsigned line = player->role < 4 ? 0u : player->role < 9 ? 1u : 2u;
+        sum[line] += player->overall;
+        ++count[line];
+      }
+      defence = count[0] ? sum[0] / count[0] : 0u;
+      midfield = count[1] ? sum[1] / count[1] : 0u;
+      forward = count[2] ? sum[2] / count[2] : 0u;
+      grade_half_steps = main_menu_2p_team_selector_grade_half_steps((forward + midfield + defence + 1u) / 3u);
+    } else if (team_id && exhibition_pesdb_team_rating(
                        team_id, &forward, &midfield, &defence)) {
       // Keep the stars tied to the three visible position bars instead of the
       // generated PESDB overall, which includes the full starting XI.
@@ -2703,6 +2748,7 @@ static void main_menu_2p_team_selector_refresh_ratings(void) {
 }
 
 static void main_menu_2p_team_selector_open(void) {
+  cyol_clear_match();
   player_commentary_roster_invalidate();
   main_menu_2p_uniform_preview_clear_pending();
   exhibition_discard_pre_strategy_squad_snapshot();
@@ -2774,6 +2820,7 @@ static void main_menu_2p_team_selector_open(void) {
 }
 
 static void main_menu_2p_team_selector_close(void) {
+  cyol_clear_match();
   /* This teardown calls native code and must run on the game thread. Do not
    * consume the return request until the native flow host is available. */
   void *return_listener = exhibition_flow_listener_instance
@@ -4412,6 +4459,13 @@ static uint32_t exhibition_player_overall(const void *player,
                                           uint32_t condition) {
   if (!player || !exhibition_get_player_overall)
     return 0u;
+  if (__atomic_load_n(&exhibition_session_active, __ATOMIC_ACQUIRE)) {
+    const uint32_t id = match_tmpdb_player_raw_data_id(player);
+    for (unsigned side = 0; side < 2; ++side) {
+      const CyolPlayer *custom = cyol_fixture_player(side, id);
+      if (custom) return custom->overall;
+    }
+  }
 
   const uint32_t native_overall =
       exhibition_get_player_overall(player, position, condition);
@@ -4958,6 +5012,12 @@ static uint32_t exhibition_roster_effective_player_count(
 
 static const ExhibitionMasterRoster *exhibition_find_roster(
     uint32_t team_id) {
+  if (cyol_team(team_id)) {
+    const uint32_t carrier = cyol_native_team(team_id);
+    if (!carrier) return NULL;
+    const uint32_t logical = exhibition_team_catalog_logical(carrier);
+    return logical ? exhibition_find_roster(logical) : NULL;
+  }
   if (manager_dummy_plan_editor()) {
     uint32_t home=0u,away=0u,count=0u;
     if (!manager_dummy_plan_teams(&home,&away) || (team_id!=home && team_id!=away)) return NULL;
@@ -5069,6 +5129,17 @@ static uint32_t match_hud_resolve_shirt_number_impl(uint32_t team_id,
   if (!team_id || !unique_id)
     return 0u;
   const ExhibitionMasterRoster *roster = exhibition_find_roster(team_id);
+  const CyolTeam *custom = cyol_team(team_id);
+  if (custom && roster) {
+    unsigned member = 0;
+    for (uint32_t i = 0; i < roster->player_count && member < CYOL_PLAYERS; ++i) {
+      const uint32_t id = roster->player_unique_ids[i];
+      if (!exhibition_roster_player_allowed(roster, id)) continue;
+      if (id == unique_id) return custom->players[member].shirt;
+      ++member;
+    }
+    return 0;
+  }
   if (roster && roster->player_unique_ids && roster->shirt_numbers) {
     for (uint32_t i = 0; i < roster->player_count; ++i) {
       if (roster->player_unique_ids[i] == unique_id)
@@ -5081,6 +5152,7 @@ static uint32_t (*match_hud_resolve_shirt_number)(uint32_t, uint32_t) =
     &match_hud_resolve_shirt_number_impl;
 
 static int exhibition_is_valid_team(uint32_t team_id) {
+  if (cyol_team(team_id)) return !mini_soccer_active() && cyol_native_team(team_id);
   const ExhibitionMasterRoster *roster = exhibition_find_roster(team_id);
   // A selector entry without a full starting squad can never reach kickoff.
   const int catalogued = exhibition_team_catalog_find(team_id) != NULL;
@@ -5092,6 +5164,28 @@ static int exhibition_matchup_ready(void) {
              __atomic_load_n(&exhibition_home_team_id, __ATOMIC_ACQUIRE)) &&
          exhibition_is_valid_team(
              __atomic_load_n(&exhibition_away_team_id, __ATOMIC_ACQUIRE));
+}
+
+static int cyol_prepare_fixture(void) {
+  const uint32_t selected[2] = {exhibition_home_team_id, exhibition_away_team_id};
+  const uint32_t physical[2] = {
+      exhibition_team_catalog_physical(selected[0]), exhibition_team_catalog_physical(selected[1]),
+  };
+  uint32_t candidates[4], count = 0;
+  static const uint32_t preferred[] = {108u, 114u, 100u, 101u};
+  if (cyol_team(selected[0]) || cyol_team(selected[1])) {
+    if (!cyol_selector_count()) return 0;
+    for (unsigned i = 0; i < sizeof(preferred)/sizeof(preferred[0]); ++i) {
+      if (exhibition_roster_effective_player_count(exhibition_find_roster(preferred[i])) >= CYOL_PLAYERS)
+        candidates[count++] = exhibition_team_catalog_physical(preferred[i]);
+    }
+  }
+  const int ready = cyol_admit_match(selected, physical, candidates, count);
+  if (ready) {
+    __atomic_store_n(&cyol_uniform_kind[0], 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&cyol_uniform_kind[1], 1u, __ATOMIC_RELEASE);
+  }
+  return ready;
 }
 
 static uint32_t exhibition_picker_seed_team(uint32_t team_id) {
@@ -5208,7 +5302,9 @@ static void exhibition_gameplan_refresh_uniform_choices(void) {
       }
     }
 
-    if (match && exhibition_match_get_extra_uniform_list) {
+    const CyolTeam *custom = cyol_match_team(side);
+    if (custom && count > 2u) count = 2u;
+    if (!custom && match && exhibition_match_get_extra_uniform_list) {
       for (uint32_t list_index = 0; list_index < 6; list_index++) {
         const uint32_t *entry = exhibition_match_get_extra_uniform_list(
             match, &side, &list_index);
@@ -5244,7 +5340,10 @@ static void exhibition_gameplan_refresh_uniform_choices(void) {
         break;
       }
     }
-    if (current_index == UINT32_MAX && selected_team[side] &&
+    if (custom && count) {
+      const uint32_t requested = __atomic_load_n(&cyol_uniform_kind[side], __ATOMIC_ACQUIRE);
+      current_index = requested < count ? requested : 0u;
+    } else if (current_index == UINT32_MAX && selected_team[side] &&
         count < EXHIBITION_UNIFORM_CHOICE_MAX) {
       current_index = count;
       exhibition_uniform_choices[side][count++] = current;
@@ -5285,6 +5384,7 @@ static void exhibition_gameplan_change_uniform(uint32_t side,
   index = direction > 0 ? (index + 1) % count
                         : (index ? index - 1 : count - 1);
   exhibition_uniform_choice_index[side] = index;
+  if (cyol_match_team(side)) __atomic_store_n(&cyol_uniform_kind[side], index, __ATOMIC_RELEASE);
   const uint32_t uniform_id = exhibition_uniform_choices[side][index];
   __atomic_store_n(&exhibition_selected_uniform_id[side], uniform_id,
                    __ATOMIC_RELAXED);
@@ -5299,24 +5399,36 @@ static void exhibition_gameplan_change_uniform(uint32_t side,
 }
 
 static const char *exhibition_team_name(uint32_t team_id) {
+  const CyolTeam *custom = cyol_team(team_id);
+  if (custom) return custom->name;
   return exhibition_team_catalog_name(team_id);
 }
 
 static _Alignas(8) uint64_t exhibition_hub_preview_selection[2];
 
 static void exhibition_hub_preview_select(uint32_t side, const uint32_t *players, uint32_t count) {
+  const CyolTeam *custom = cyol_match_team(side);
   const uint32_t previous = (uint32_t)__atomic_load_n(&exhibition_hub_preview_selection[side], __ATOMIC_RELAXED);
-  unsigned native_faces = 0u;
-  for (unsigned i=0;i<count && i<11u;++i)
-    if (players[i] && exhibition_preview_entry(players[i])) native_faces |= 1u << i;
-  const unsigned line = exhibition_preview_pick(players, count, native_faces, previous, (uint32_t)randomGet64());
-  const uint32_t selected = line < 11u ? players[line] : 0u;
+  uint32_t candidates[11] = {0};
+  unsigned eligible = 0u;
+  for (unsigned i = 0; i < count && i < 11u; ++i) {
+    if (!players[i]) continue;
+    if (custom) {
+      const CyolPlayer *player = cyol_fixture_player(side, players[i]);
+      if (player && player->role) candidates[i] = 1u + (uint32_t)(player - custom->players);
+    } else if (exhibition_preview_entry(players[i])) {
+      candidates[i] = players[i];
+    }
+    if (candidates[i]) eligible |= 1u << i;
+  }
+  const unsigned line = exhibition_preview_pick(candidates, count, eligible, previous, (uint32_t)randomGet64());
+  const uint32_t selected = line < 11u ? candidates[line] : 0u;
   __atomic_store_n(&exhibition_hub_preview_selection[side],
       selected ? ((uint64_t)line << 32) | selected : 0u, __ATOMIC_RELEASE);
   if ((!previous || selected != previous) && pes_controller_exhibition_hub_preview()) {
     char note[96];
     snprintf(note, sizeof(note), "selection side=%u eligible=%u player=%u row=%u", side,
-             (unsigned)__builtin_popcount(native_faces), selected, line);
+             (unsigned)__builtin_popcount(eligible), selected, line);
     scene_runtime_note("exhibition preview", note);
   }
 }
@@ -5335,7 +5447,8 @@ static uint32_t match_tmpdb_player_raw_data_id(const void *player) {
 }
 
 int pes_controller_exhibition_hub_preview(void) {
-  return pes_controller_exhibition_single_controller_mode() && !mini_soccer_active() &&
+  const int custom = cyol_match_team(0) || cyol_match_team(1);
+  return (pes_controller_exhibition_single_controller_mode() || custom) && !mini_soccer_active() &&
       !competition_frontend_cup_match_active() && !competition_frontend_league_match_active() &&
       !ml_frontend_match_active() && !native_office_plan_editor();
 }
@@ -5345,6 +5458,12 @@ uint64_t pes_controller_exhibition_hub_preview_key(uint32_t side, uint32_t *line
   if (side > 1u || !__atomic_load_n(&exhibition_selected_uniform_valid[side], __ATOMIC_ACQUIRE)) return 0;
   const uint64_t selection = __atomic_load_n(&exhibition_hub_preview_selection[side], __ATOMIC_ACQUIRE);
   const uint32_t player = (uint32_t)selection;
+  const CyolTeam *custom = cyol_match_team(side);
+  if (custom && player && player <= CYOL_PLAYERS) {
+    const uint32_t kind = __atomic_load_n(&cyol_uniform_kind[side], __ATOMIC_ACQUIRE);
+    *line = (uint32_t)(selection >> 32);
+    return ((uint64_t)(player | (kind << 8)) << 32) | custom->id;
+  }
   const uint32_t kit = __atomic_load_n(&exhibition_selected_uniform_id[side], __ATOMIC_ACQUIRE);
   if (!player || (kit >> 14) != exhibition_physical_team_raw(side ? exhibition_away_team_id : exhibition_home_team_id))
     return 0;
@@ -5761,6 +5880,84 @@ static uint32_t exhibition_install_master_roster(
   return valid;
 }
 
+static uint32_t exhibition_install_selected_roster(void *work, const uint32_t *id,
+    const ExhibitionMasterRoster *roster, uint32_t logical) {
+  const CyolTeam *custom = cyol_team(logical);
+  if (!custom) return exhibition_install_master_roster(work, id, roster);
+  if (!roster) return 0;
+  uint32_t ids[CYOL_PLAYERS], count = 0;
+  uint8_t shirts[CYOL_PLAYERS];
+  for (unsigned i = 0; i < roster->player_count && count < CYOL_PLAYERS; ++i) {
+    const uint32_t player = roster->player_unique_ids[i];
+    if (!exhibition_roster_player_allowed(roster, player)) continue;
+    ids[count] = player;
+    shirts[count] = custom->players[count].shirt;
+    ++count;
+  }
+  if (count != CYOL_PLAYERS) return 0;
+  const ExhibitionMasterRoster temporary = {logical, ids, shirts, count};
+  return exhibition_install_master_roster(work, id, &temporary);
+}
+
+static uint32_t cyol_fixture_ids[2][CYOL_PLAYERS];
+
+static const CyolPlayer *cyol_fixture_player(uint32_t side, uint32_t id) {
+  const CyolTeam *team = cyol_match_team(side);
+  if (!team || !id) return NULL;
+  const uint32_t data_id = match_player_data_id(id);
+  for (unsigned i = 0; i < CYOL_PLAYERS; ++i)
+    if (__atomic_load_n(&cyol_fixture_ids[side][i], __ATOMIC_ACQUIRE) == data_id)
+      return &team->players[i];
+  return NULL;
+}
+
+static uint32_t cyol_match_player_choice(uint32_t native, uint8_t *skin) {
+  if (!native || !__atomic_load_n(&exhibition_session_active, __ATOMIC_ACQUIRE)) return 0;
+  for (unsigned side = 0; side < 2; ++side) {
+    const CyolPlayer *player = cyol_fixture_player(side, native);
+    if (player) {
+      *skin = player->skin;
+      return 1u + player->face * 256u + player->hair;
+    }
+  }
+  return 0;
+}
+
+static int cyol_match_players(void *match, uint32_t side, int capture) {
+  const CyolTeam *team = cyol_match_team(side);
+  if (!team) return 1;
+  if (!match || !match_tmpdb_match_get_player || !exhibition_tmpdb_match_get_team) return 0;
+  const unsigned char *native = exhibition_tmpdb_match_get_team(match, &side);
+  uint32_t flags = 0;
+  if (native) memcpy(&flags, native + 0x3a6u, sizeof(flags));
+  if (((flags >> 9) & 127u) != CYOL_PLAYERS) return 0;
+  for (uint32_t i = 0; i < CYOL_PLAYERS; ++i) {
+    void *record = (void *)match_tmpdb_match_get_player(match, &side, &i);
+    const uint32_t id = match_tmpdb_player_raw_data_id(record);
+    if (!id) return 0;
+    if (capture) __atomic_store_n(&cyol_fixture_ids[side][i], match_player_data_id(id), __ATOMIC_RELEASE);
+    const CyolPlayer *player = cyol_fixture_player(side, id);
+    if (!player) return 0;
+    cyol_apply_player(record, player);
+  }
+  return cyol_publish_team_name(match, side);
+}
+
+#if !PES_MINI_SOCCER_EXPERIMENT
+static int cyol_publish_team_name(void *match, uint32_t side) {
+  (void)match;
+  (void)side;
+  return 0;
+}
+#endif
+
+#if !PES_MINI_SOCCER_EXPERIMENT
+static void cyol_apply_player(void *record, const CyolPlayer *player) {
+  (void)record;
+  (void)player;
+}
+#endif
+
 static uint32_t exhibition_refresh_squad_side_player_stats(
     unsigned char *squad_edit, void *common_work, uint32_t side) {
   const uint32_t raw_team = __atomic_load_n(
@@ -5851,6 +6048,13 @@ static uint32_t exhibition_refresh_squad_side_player_stats(
                   side, slot, unique_id, match_locator,
                   (unsigned long long)player_id, (unsigned long long)hydrated_id);
       continue;
+    }
+    const CyolPlayer *custom = cyol_fixture_player(side, unique_id);
+    if (custom && live_squad_player_get_player) {
+      for (unsigned parameter = 0; parameter < 2; ++parameter) {
+        void *copy = live_squad_player_get_player(squad_player, parameter);
+        if (copy) cyol_apply_player(copy, custom);
+      }
     }
 
 #ifdef DEBUG_LOG
@@ -6086,6 +6290,13 @@ static uint32_t live_gameplan_restore_identity(uint32_t side) {
     // eligibility and substitution reservations owned by the live SquadData.
     exhibition_squad_edit_update_player(edit, key, player, 0);
     exhibition_squad_edit_update_player(edit, key, player, 1);
+    const CyolPlayer *custom = cyol_fixture_player(side, (uint32_t)(actual_id >> 32));
+    if (custom && live_squad_player_get_player) {
+      for (unsigned parameter = 0; parameter < 2; ++parameter) {
+        void *copy = live_squad_player_get_player(key, parameter);
+        if (copy) cyol_apply_player(copy, custom);
+      }
+    }
     const void *updated = match_squad_data_get_tmpdb_player(squad, key);
     uint64_t updated_id = 0;
     if (updated) memcpy(&updated_id, (const unsigned char *)updated + 44, sizeof(updated_id));
@@ -6124,10 +6335,10 @@ static int exhibition_seed_selected_tmpdb(void) {
     memcpy(&common_work, (unsigned char *)manager + 64,
            sizeof(common_work));
 
-  const uint32_t home_count = exhibition_install_master_roster(
-      common_work, &home_team_id, home_roster);
-  const uint32_t away_count = exhibition_install_master_roster(
-      common_work, &away_team_id, away_roster);
+  const uint32_t home_count = exhibition_install_selected_roster(
+      common_work, &home_team_id, home_roster, home_raw);
+  const uint32_t away_count = exhibition_install_selected_roster(
+      common_work, &away_team_id, away_roster, away_raw);
   if (home_count < 11 || away_count < 11)
     return 0;
 
@@ -6156,6 +6367,8 @@ static int exhibition_seed_selected_tmpdb(void) {
     local_user_id = exhibition_parameter_common_get_user_id(parameter_common);
   if (tmpdb_match && exhibition_tmpdb_match_set_user_id)
     exhibition_tmpdb_match_set_user_id(tmpdb_match, 0, local_user_id);
+  if (!cyol_match_players(tmpdb_match, 0, 1) || !cyol_match_players(tmpdb_match, 1, 1))
+    return exhibition_prematch_commit_refused("custom-roster", UINT32_MAX, UINT32_MAX, 0u, CYOL_PLAYERS);
 
   exhibition_refresh_uniforms(tmpdb_match, &home_team_id, &away_team_id);
 
@@ -6205,6 +6418,8 @@ static int exhibition_rebase_prepared_matchplan(void) {
   exhibition_matchplan_setup_tmpdb(plan);
   native_lab_assign_matchplan_pads(plan);
   if (!exhibition_save_matchplan_sides(3u)) return 0;
+  if (!cyol_match_players(match, 0, 0) || !cyol_match_players(match, 1, 0))
+    return exhibition_prematch_commit_refused("custom-rebase", UINT32_MAX, UINT32_MAX, 0u, CYOL_PLAYERS);
 #if PES_MINI_SOCCER_EXPERIMENT
   if (!mini_story_match_bind(match))
     return exhibition_prematch_commit_refused("story-player",0u,UINT32_MAX,0u,1u);
@@ -7679,11 +7894,13 @@ static void prematch_gameplan_clear_portrait_pending(uint32_t side) {
   }
 }
 
-static uint32_t prematch_gameplan_portrait_id(const void *player,
+static uint32_t prematch_gameplan_portrait_id(uint32_t side, const void *player,
                                               const unsigned char *player_id) {
   uint32_t id = match_tmpdb_player_raw_data_id(player);
   if (!id && player_id)
     memcpy(&id, player_id, sizeof(id));
+  const CyolPlayer *custom = cyol_fixture_player(side, id);
+  if (custom) return cyol_portrait_id(cyol_match_team(side), custom);
   id = match_player_data_id(id);
 #if PES_EXPERIMENT_INTER_MIAMI
   // Original EF10 IDs reuse retired PES21 portrait slots populated only in
@@ -7751,7 +7968,8 @@ static void live_gameplan_portrait_failed(uint32_t id) {
 }
 
 static void live_gameplan_request_portrait(uint32_t id) {
-  if (!id || !exhibition_sys_file_exists || !exhibition_sys_file_read_start ||
+  if (!id || cyol_is_portrait(id) ||
+      !exhibition_sys_file_exists || !exhibition_sys_file_read_start ||
       !exhibition_sys_file_busy || !exhibition_sys_file_error ||
       !exhibition_sys_file_error_stop || !exhibition_sys_file_post_wait ||
       !exhibition_sys_file_create || !exhibition_sys_file_release ||
@@ -7826,7 +8044,7 @@ static _Alignas(4) uint32_t match_hud_portrait_requests[2];
 
 void pes_controller_hud_request_portrait(uint32_t side, uint32_t portrait_id) {
   /* Render thread: IDs only. Native files and the CPU LRU have one owner. */
-  if (side < 2u && portrait_id)
+  if (side < 2u && portrait_id && !cyol_is_portrait(portrait_id))
     __atomic_store_n(&match_hud_portrait_requests[side], portrait_id, __ATOMIC_RELEASE);
 }
 
@@ -7944,7 +8162,7 @@ static int match_hud_player_info(PesStaminaBarSnapshot *bar) {
       identity->common_player_id && identity->name[0]) {
     snprintf(bar->name, sizeof(bar->name), "%s", identity->name);
     const uint32_t portrait = (uint32_t)(identity->common_player_id >> 32);
-    bar->portrait_id = prematch_gameplan_portrait_id(NULL,
+    bar->portrait_id = prematch_gameplan_portrait_id(side, NULL,
                                                    (const unsigned char *)&portrait);
     bar->badge = pes_controller_2p_prematch_hub_badge(side);
     uint32_t shirt = identity->hud_shirt_number;
@@ -7965,7 +8183,7 @@ static int match_hud_player_info(PesStaminaBarSnapshot *bar) {
   const char *name = match_tmpdb_player_get_name ? match_tmpdb_player_get_name(player) : NULL;
   if (!name || !name[0]) return match_hud_cached_identity(bar, team);
   snprintf(bar->name, sizeof(bar->name), "%s", name);
-  bar->portrait_id = prematch_gameplan_portrait_id(player, NULL);
+  bar->portrait_id = prematch_gameplan_portrait_id(side, player, NULL);
   bar->badge = pes_controller_2p_prematch_hub_badge(side);
   uint32_t pid = 0;
   uint64_t full_id = 0;
@@ -7988,6 +8206,7 @@ static int prematch_gameplan_load_portrait(uint32_t side, uint32_t index,
   // common/player/65533.png) never complete, preventing custom activation.
   // Do not issue synchronous portrait IO while opening/using the live editor.
   if (side > 1 || index >= PREMATCH_GAMEPLAN_MAX_PLAYERS) return 0;
+  if (cyol_is_portrait(portrait_id)) return 1;
   if (live_gameplan_open_requested || live_gameplan_window) {
     for (uint32_t i = 0; i < LIVE_PORTRAIT_CACHE_CAPACITY; ++i) {
       const PesPrematchGameplanPortraitPng *cached = live_portrait_cache[i];
@@ -8091,7 +8310,8 @@ static void prematch_gameplan_load_portraits(uint32_t side) {
     const uint32_t portrait_id = state->players[index].portrait_id;
     if (exhibition_gameplan_portrait_ids[side][index] == portrait_id)
       continue;
-    if (!portrait_id || portrait_id == PES_GAMEPLAN_PORTRAIT_STORY) {
+    if (!portrait_id || portrait_id == PES_GAMEPLAN_PORTRAIT_STORY ||
+        cyol_is_portrait(portrait_id)) {
       exhibition_gameplan_portrait_ids[side][index] = portrait_id;
       continue;
     }
@@ -8568,7 +8788,7 @@ static void prematch_gameplan_refresh_side(uint32_t side) {
           exhibition_player_overall(player, &overall_position, 2);
     }
     entry->preview_player_id = match_player_data_id(match_tmpdb_player_raw_data_id(player));
-    entry->portrait_id = prematch_gameplan_portrait_id(player,
+    entry->portrait_id = prematch_gameplan_portrait_id(side, player,
                                                        entry->player_id);
 #if PES_MINI_SOCCER_EXPERIMENT
     MiniStoryPlayer story_player;
@@ -9655,6 +9875,31 @@ static int exhibition_gameplan_init_fixture(void *data) {
   return 1;
 }
 
+static int cyol_seed_formation(void) {
+  for (uint32_t side = 0; side < 2u; ++side) {
+    const CyolTeam *team = cyol_match_team(side);
+    if (!team) continue;
+    void *squad = prematch_gameplan_resolve_squad(side);
+    if (!squad || !match_squad_data_get_formation || !match_squad_data_set_formation ||
+        !match_formation_copy_assign || !match_formation_set_position || !match_formation_set_role ||
+        !match_squad_data_set_player_role_position) return 0;
+    const FnxGameplanShape *shape = &fnx_gameplan_shapes[0];
+    for (uint32_t tactic = 0; tactic < 2u; ++tactic) {
+      TmpdbFormationValue formation = match_squad_data_get_formation(squad, tactic);
+      for (uint32_t member = 0; member < CYOL_PLAYERS; ++member) {
+        const uint32_t role = team->players[member].role;
+        match_squad_data_set_player_role_position(squad, role, member, &tactic);
+        if (member >= 11u) continue;
+        const uint8_t position[] = {shape->y[member], shape->x[member]};
+        match_formation_set_role(&formation, member, role, 0);
+        match_formation_set_position(&formation, member, position, 0);
+      }
+      prematch_gameplan_store_formation(squad, tactic, &formation);
+    }
+  }
+  return 1;
+}
+
 #if PES_MINI_SOCCER_EXPERIMENT
 static int mini_soccer_seed_squad_plans(void) {
   if (!mini_soccer_active()) return 1;
@@ -9748,6 +9993,7 @@ static int exhibition_gameplan_prepare_matchplan(void) {
   debugPrintf("native 2P Game Plan: before squad stats\\n");
   exhibition_refresh_squad_player_stats();
   debugPrintf("native 2P Game Plan: after squad stats\\n");
+  if (!plan_ready && !cyol_seed_formation()) return 0;
   if (!plan_ready && !manager_league_native_plan_seed()) return 0;
 #if PES_MINI_SOCCER_EXPERIMENT
   if (!plan_ready && !mini_soccer_seed_squad_plans()) return 0;
@@ -11633,6 +11879,11 @@ static void main_menu_2p_uniform_preview_load(uint32_t side) {
   }
 
   const uint32_t uniform_id = exhibition_uniform_choices[side][index];
+  const CyolKit *custom = cyol_match_kit(side, __atomic_load_n(&cyol_uniform_kind[side], __ATOMIC_ACQUIRE));
+  if (custom) {
+    main_menu_2p_uniform_preview_publish(side, uniform_id, custom->preview, custom->preview_size);
+    return;
+  }
   char path[96];
   snprintf(path, sizeof(path),
            "common/render/thumbnail/uniform/uni%u.png", uniform_id);
@@ -12497,6 +12748,11 @@ static void main_menu_2p_team_selector_process_pending(void) {
   const int exhibition_mode =
       __atomic_load_n(&main_menu_2p_team_selector_exhibition_mode,
                       __ATOMIC_ACQUIRE) != 0;
+  if (!cyol_prepare_fixture()) {
+    main_menu_2p_team_selector_confirmed[1] = 0;
+    scene_runtime_note("custom leagues", "Selected clubs could not reserve distinct native roster storage");
+    return;
+  }
   const int started = exhibition_mode ? main_menu_start_exhibition_match()
                                       : main_menu_start_two_player_match();
   if (!started) {
@@ -13135,6 +13391,7 @@ void pes_main_menu_simplify(void *window) {
   /* Rematch travels through the native menu before dispatching its queued
    * fixture. A deliberate return to the menu ends the 7v7 scope instead. */
   if (!local_rematch_request) {
+    cyol_clear_match();
     mini_story_lab_end();
     mini_soccer_footballer_end();
     mini_soccer_end();
@@ -13950,10 +14207,10 @@ uintptr_t pes_exhibition_strategy_main_entry(void *strategy_flow) {
         if (manager)
           memcpy(&common_work, (unsigned char *)manager + 64,
                  sizeof(common_work));
-        const uint32_t home_count = exhibition_install_master_roster(
-            common_work, &home_team_id, home_roster);
-        const uint32_t away_count = exhibition_install_master_roster(
-            common_work, &away_team_id, away_roster);
+        const uint32_t home_count = exhibition_install_selected_roster(
+            common_work, &home_team_id, home_roster, home_raw);
+        const uint32_t away_count = exhibition_install_selected_roster(
+            common_work, &away_team_id, away_roster, away_raw);
 
         // TutorialMatch called SetExhibitionTeam before the mobile master
         // Team records had member arrays, so tmpdb::Match still contains two
@@ -14006,6 +14263,8 @@ uintptr_t pes_exhibition_strategy_main_entry(void *strategy_flow) {
               exhibition_parameter_common_get_user_id(parameter_common);
         if (tmpdb_match && exhibition_tmpdb_match_set_user_id)
           exhibition_tmpdb_match_set_user_id(tmpdb_match, 0, local_user_id);
+        if (!cyol_match_players(tmpdb_match, 0, 1) || !cyol_match_players(tmpdb_match, 1, 1))
+          scene_runtime_note("custom leagues", "Strategy import refused custom player records");
         const uint32_t match_my_side = exhibition_get_match_my_side
                                            ? exhibition_get_match_my_side()
                                            : UINT32_MAX;
@@ -16453,7 +16712,7 @@ static int match_kicker_selector_build(const void *input) {
     entry->current = order == current_order;
     memcpy(&entry->player_id, (const uint8_t *)player + 48,
            sizeof(entry->player_id));
-    entry->portrait_id = prematch_gameplan_portrait_id(player, NULL);
+    entry->portrait_id = prematch_gameplan_portrait_id(side, player, NULL);
     match_kicker_selector_copy_name(entry->name, sizeof(entry->name), name);
     const uint32_t position =
         team_parameter && match_team_parameter_get_role
@@ -19420,6 +19679,7 @@ extern void ue4_object_initializer_resize_hook(void);
 #include "mini_soccer_footballer.inc"
 #include "mini_soccer_story_native.inc"
 #include "mini_soccer_story_profile.inc"
+#include "custom_leagues_native.inc"
 #include "mini_soccer_setpieces.inc"
 #include "mini_soccer_fence.inc"
 #endif
@@ -19728,6 +19988,13 @@ void install_ue4_hooks(so_module *module) {
   /* Begin once, before any boot status is published. The stadium installer
    * must not later truncate package validation or first-launch evidence. */
   scene_runtime_begin();
+  const int custom_leagues = cyol_load("CustomLeagues.fnx");
+  if (custom_leagues < 0) scene_runtime_note("custom leagues", "CustomLeagues.fnx failed validation");
+  for (unsigned i = 0; i < cyol_league_count(); ++i) {
+    const CyolLeague *league = cyol_league(i);
+    cyol_categories[i] = (ExhibitionTeamCategory){
+        league->name, "CYOL", league->teams, league->count, BADGE_ATLAS_SLOTS + i};
+  }
   const int preview_models = exhibition_preview_init();
   if (preview_models > 0) {
     char note[64];
@@ -19772,6 +20039,12 @@ void install_ue4_hooks(so_module *module) {
   mini_story_lab_install(module);
   if (mini_story_profile_install(module)) {
     competition_frontend_story_set_ready(competition_frontend_story_bench_test_available());
+    if (custom_leagues > 0) {
+      cyol_runtime_ready = cyol_install_native(module);
+      scene_runtime_note("custom leagues", cyol_runtime_ready
+          ? "CustomLeagues.fnx ready for Exhibition and 2 Player"
+          : "Native custom match bindings failed validation");
+    }
   }
   if (stadium_canary_installed)
     mini_soccer_pitch_install(module);

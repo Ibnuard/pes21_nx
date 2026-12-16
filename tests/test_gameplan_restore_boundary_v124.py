@@ -37,7 +37,7 @@ def restore_probe(tmp_path_factory):
         "exhibition_matchplan_common_side", "exhibition_prematch_commit_refused",
         "exhibition_sync_prematch_lineup", "exhibition_save_matchplan_sides",
         "master_league_office_lineup_valid", "prematch_gameplan_replace_player"))
-    source += '\n#include "exhibition_match_identity.h"\n' + function(cases, "init")
+    source += '\n#include "exhibition_match_identity.h"\n#include "custom_leagues.h"\n' + function(cases, "init")
     source += '\n' + function(cases, "assert_consistent")
     source += r'''
 static PrematchGameplanSide exhibition_gameplan_sides[2];
@@ -46,6 +46,10 @@ static unsigned replace_calls, fail_replace;
 static unsigned char source_teams[2][0x590];
 static uint32_t exhibition_home_team_id=108, exhibition_away_team_id=100;
 static uint32_t exhibition_native_team_id(uint32_t id){return id<<14;}
+static int cyol_match_players(void *match, uint32_t side, int capture) {
+ assert(match==match_bytes && side<2 && !capture);
+ return 1;
+}
 static int exhibition_seed_selected_tmpdb(void){
  imports++;if(import_refused)return 0;
  for(uint32_t side=0;side<2;side++){

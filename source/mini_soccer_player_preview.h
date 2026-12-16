@@ -39,6 +39,8 @@ typedef struct {
 } MiniPlayerPreview;
 
 int mini_player_preview_load(MiniPlayerPreview *model, const char *path);
+int mini_player_preview_load_head(MiniPlayerPreview *model, const char *path,
+                                 unsigned face, unsigned hair);
 int mini_player_preview_select_face(MiniPlayerPreview *model, unsigned face);
 void mini_player_preview_free(MiniPlayerPreview *model);
 void mini_player_preview_render(MiniPlayerPreview *model, const MiniStoryPlayer *profile,

@@ -180,3 +180,4 @@ static int load_squads(void){
 }
 static int (*matchplan_squad_load)(void)=load_squads;
 static void exhibition_refresh_squad_player_stats(void){}
+static int cyol_seed_formation(void){return 1;}

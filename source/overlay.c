@@ -3,6 +3,7 @@
 #include "mini_soccer.h"
 #include "mini_soccer_player_preview.h"
 #include "exhibition_hub_preview.h"
+#include "custom_leagues.h"
 #include "loading_popup.h"
 /* overlay.c -- small FPS counter drawn over the game's output
  *
@@ -44,6 +45,12 @@
 #include "frame_pacing_sample.h"
 #include "scene_runtime_log.h"
 #include "badge_atlas.h"
+
+static unsigned overlay_badge_height(void) {
+  const unsigned additions = cyol_league_count() + cyol_team_count();
+  const unsigned rows = (BADGE_ATLAS_SLOTS + additions + BADGE_ATLAS_COLS - 1u) / BADGE_ATLAS_COLS;
+  return rows > BADGE_ATLAS_ROWS ? rows * BADGE_CELL_SIZE : BADGE_ATLAS_H;
+}
 #include "efootball_font_atlas.h"
 #include "font_atlas.h"
 #include "main_menu_assets.h"
@@ -113,6 +120,8 @@ static struct {
   GLuint native_uniform_texture[2];
 #define PREMATCH_GAMEPLAN_PORTRAIT_CACHE_SIZE 80
   GLuint player_portrait_texture[PREMATCH_GAMEPLAN_PORTRAIT_CACHE_SIZE];
+  GLuint custom_player_portrait;
+  GLuint custom_player_avatars[CYOL_TEAMS * CYOL_PLAYERS];
   uint32_t player_portrait_id[PREMATCH_GAMEPLAN_PORTRAIT_CACHE_SIZE];
   uint32_t player_portrait_stamp[PREMATCH_GAMEPLAN_PORTRAIT_CACHE_SIZE];
   uint32_t player_portrait_clock;
@@ -357,8 +366,22 @@ static void atlas_ready(void) {
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, BADGE_ATLAS_W, BADGE_ATLAS_H, 0,
-               GL_RGBA, GL_UNSIGNED_BYTE, badge_atlas_rgba8);
+  const unsigned badges = cyol_league_count() + cyol_team_count();
+  if (badges) {
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, BADGE_ATLAS_W, overlay_badge_height(), 0,
+                 GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, BADGE_ATLAS_W, BADGE_ATLAS_H,
+                    GL_RGBA, GL_UNSIGNED_BYTE, badge_atlas_rgba8);
+    for (unsigned i = 0; i < badges; ++i) {
+      const unsigned slot = BADGE_ATLAS_SLOTS + i;
+      glTexSubImage2D(GL_TEXTURE_2D, 0, (slot % BADGE_ATLAS_COLS)*BADGE_CELL_SIZE,
+          (slot / BADGE_ATLAS_COLS)*BADGE_CELL_SIZE, BADGE_CELL_SIZE, BADGE_CELL_SIZE,
+          GL_RGBA, GL_UNSIGNED_BYTE, cyol_logo(i));
+    }
+  } else {
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, BADGE_ATLAS_W, BADGE_ATLAS_H, 0,
+                 GL_RGBA, GL_UNSIGNED_BYTE, badge_atlas_rgba8);
+  }
   glGenerateMipmap(GL_TEXTURE_2D);
   glBindTexture(GL_TEXTURE_2D, gl.team_rating_star_tex);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
@@ -736,6 +759,11 @@ static int emit_rect(float x, float y, float width, float height,
  * scoreboard-sized code.  Preserve familiar codes for the most prominent
  * clubs and derive a stable three-letter fallback for the rest. */
 static void cup_team_code(uint32_t team, char code[4]) {
+  const CyolTeam *custom = cyol_team(team);
+  if (custom) {
+    memcpy(code, custom->code, 4);
+    return;
+  }
   if (team == 100u) {
     memcpy(code, "MUN", 4);
     return;
@@ -883,18 +911,18 @@ static int emit_cup_schedule_match_text(uint32_t home, uint32_t away,
 
 static int emit_badge(uint32_t slot, float x, float y, float width,
                       float height, GLfloat *verts) {
-  if (slot >= BADGE_ATLAS_SLOTS)
+  if (slot >= BADGE_ATLAS_SLOTS + cyol_league_count() + cyol_team_count())
     slot = 0;
   const uint32_t col = slot % BADGE_ATLAS_COLS;
   const uint32_t row = slot / BADGE_ATLAS_COLS;
   const float u0 = ((float)(col * BADGE_CELL_SIZE) + 0.5f) /
                    (float)BADGE_ATLAS_W;
   const float v0 = ((float)(row * BADGE_CELL_SIZE) + 0.5f) /
-                   (float)BADGE_ATLAS_H;
+                   (float)overlay_badge_height();
   const float u1 = ((float)((col + 1u) * BADGE_CELL_SIZE) - 0.5f) /
                    (float)BADGE_ATLAS_W;
   const float v1 = ((float)((row + 1u) * BADGE_CELL_SIZE) - 0.5f) /
-                   (float)BADGE_ATLAS_H;
+                   (float)overlay_badge_height();
   const float x0 = x * 2.0f / (float)screen_width - 1.0f;
   const float x1 = (x + width) * 2.0f / (float)screen_width - 1.0f;
   const float y0 = 1.0f - y * 2.0f / (float)screen_height;
@@ -1730,7 +1758,50 @@ static void prepare_gameplan_portraits(int active) {
   glActiveTexture((GLenum)saved_active_texture);
 }
 
+static void gameplan_upload_custom_portrait(GLuint *texture, unsigned edge, const uint8_t *rgba) {
+  GLint previous_texture;
+  glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous_texture);
+  glGenTextures(1, texture);
+  if (!*texture) return;
+  glBindTexture(GL_TEXTURE_2D, *texture);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, edge, edge, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+  glBindTexture(GL_TEXTURE_2D, (GLuint)previous_texture);
+}
+
 static GLuint gameplan_portrait_texture(uint32_t portrait_id) {
+  if (cyol_is_portrait(portrait_id)) {
+    const uint8_t *avatar = cyol_avatar(portrait_id);
+    if (avatar) {
+      GLuint *texture = &gl.custom_player_avatars[CYOL_PORTRAIT_DEFAULT - 1u - portrait_id];
+      if (!*texture) gameplan_upload_custom_portrait(texture, CYOL_AVATAR_EDGE, avatar);
+      if (*texture) return *texture;
+    }
+    if (!gl.custom_player_portrait) {
+      enum { EDGE = 48 };
+      uint8_t rgba[EDGE * EDGE * 4] = {0};
+      for (unsigned y = 0; y < EDGE; ++y) {
+        for (unsigned x = 0; x < EDGE; ++x) {
+          const float u = ((float)x + .5f) / EDGE - .5f;
+          const float v = ((float)y + .5f) / EDGE;
+          const float head = 1.f - sqrtf(powf(u / .172f, 2.f) + powf((v - .31f) / .199f, 2.f));
+          const float shoulders = 1.f - sqrtf(powf(u / .408f, 2.f) + powf((v - .878f) / .36f, 2.f));
+          const float neck = fminf(.101f - fabsf(u), fminf(v - .45f, .62f - v)) * 4.f;
+          const float alpha = fminf(1.f, fmaxf(0.f, fmaxf(fmaxf(head, shoulders), neck) * 12.f));
+          uint8_t *pixel = rgba + 4u * (y * EDGE + x);
+          pixel[0] = 154u;
+          pixel[1] = 170u;
+          pixel[2] = 190u;
+          pixel[3] = (uint8_t)(255.f * alpha);
+        }
+      }
+      gameplan_upload_custom_portrait(&gl.custom_player_portrait, EDGE, rgba);
+    }
+    return gl.custom_player_portrait;
+  }
 #if PES_MINI_SOCCER_EXPERIMENT
   if (portrait_id == PES_GAMEPLAN_PORTRAIT_STORY) return gl.mini_story_model_tex;
 #endif
@@ -4379,9 +4450,13 @@ static void overlay_render(void) {
           const char *name =
               pes_controller_custom_prematch_gameplan_player_name(
                   side, 0, index);
-          const float name_x = rect[0] + 0.048f * (float)screen_width;
+          const uint32_t portrait_id =
+              pes_controller_custom_prematch_gameplan_player_portrait_id(side, 0u, index);
+          const float avatar = cyol_is_portrait(portrait_id)
+              ? 0.038f * (float)screen_height : 0.f;
+          const float name_x = rect[0] + 0.048f * (float)screen_width + avatar;
           const float name_w =
-              rect[2] - 0.083f * (float)screen_width;
+              rect[2] - 0.083f * (float)screen_width - avatar;
           line_quads = emit_efootball_name_line(
               name, (int)strlen(name), name_x,
               rect[1] + (rect[3] - small_gh) * 0.5f,
@@ -10239,6 +10314,24 @@ static void overlay_render(void) {
   }
   if(custom_gameplan) {
     for(uint32_t side=0;side<custom_gameplan_sides;side++) {
+      const uint32_t page = editor_legacy_page(side);
+      if (!manager_render_plan_active &&
+          !pes_controller_custom_prematch_gameplan_waiting(side) &&
+          (page == PES_PREMATCH_GAMEPLAN_PAGE_ROOT ||
+           page == PES_PREMATCH_GAMEPLAN_PAGE_SUBSTITUTE)) {
+        for (uint32_t slot = 0; slot < prematch_gameplan_bench_visible[side]; ++slot) {
+          const uint32_t index = prematch_gameplan_bench_start[side] + slot;
+          const uint32_t portrait = pes_controller_custom_prematch_gameplan_player_portrait_id(side, 0u, index);
+          if (!cyol_is_portrait(portrait)) continue;
+          const GLuint texture = gameplan_portrait_texture(portrait);
+          const float *rect = prematch_gameplan_bench_rect[side][slot];
+          const float size = .035f * screen_height;
+          if (texture)
+            ml_ui_image(&editor_ui, texture, 0,
+                rect[0] / screen_width + .046f, (rect[1] + (rect[3] - size) * .5f) / screen_height,
+                size / screen_width, size / screen_height, verts, &quads);
+        }
+      }
       if (!manager_render_plan_active && prematch_gameplan_bench_visible[side]) {
         const uint32_t count = pes_controller_custom_prematch_gameplan_bench_count(side);
         const uint32_t visible = prematch_gameplan_bench_visible[side];

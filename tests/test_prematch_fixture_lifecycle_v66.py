@@ -49,6 +49,7 @@ static int manager_league_plan_restore_pending;
 /* This fixture exercises ordinary local matches. Manager seeding is a no-op
  * outside its office, as in the production adapter. */
 static int manager_league_native_plan_seed(void) { return 1; }
+static int cyol_seed_formation(void) { return 1; }
 static struct {uint32_t field_count,bench_count;} exhibition_gameplan_sides[2];
 static void common_init(void *p) {memset(p,0xff,0x218);common_inits++;}
 static void additional_init(void *p) {

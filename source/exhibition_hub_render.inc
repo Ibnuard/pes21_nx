@@ -16,9 +16,10 @@ typedef struct {
 } HubPart;
 typedef struct {
   HubPart part[HUB_PARTS];
-  uint8_t *blocks[2];
+  uint8_t *blocks[3];
   uint8_t kit[HUB_BODY_W * HUB_BODY_H * 4u];
   uint64_t key;
+  float height, width;
 } HubModel;
 
 _Static_assert(sizeof(HubVertex)==40u, "Exhibition mesh vertex stride");
@@ -37,6 +38,7 @@ static void hub_model_free(HubModel *model) {
   if (!model) return;
   free(model->blocks[0]);
   free(model->blocks[1]);
+  free(model->blocks[2]);
   free(model);
 }
 
@@ -108,24 +110,108 @@ static int hub_model_block(const NxAssetFile *file, unsigned slot, HubModel *mod
   return offset==size;
 }
 
+static int hub_model_custom_head(HubModel *model, const CyolPlayer *player) {
+  MiniPlayerPreview head = {0};
+  if (!mini_player_preview_load_head(&head, MINI_PREVIEW_MESH_PATH, player->face, player->hair))
+    return 0;
+  const unsigned pose_count = exhibition_preview_pose_count();
+  const size_t track_bytes = pose_count * 12u * sizeof(float);
+  const size_t texture_bytes = MINI_PREVIEW_TEXTURE_SIZE * MINI_PREVIEW_TEXTURE_SIZE * 4u;
+  // Story heads are baked in a standing pose. Two rigid transforms align
+  // their neck and eye line to the native Exhibition HOME and AWAY poses.
+  static const float align[2][12] = {
+    {-.9937f,-.0572f,.0966f,.0683f, -.0796f,.9658f,-.2469f,.0653f, .0792f,.2530f,.9642f,-.4798f},
+    {-.9292f,-.1551f,-.3356f,.2683f, -.0586f,.9581f,-.2803f,.0726f, -.3650f,.2408f,.8993f,-.3788f},
+  };
+  static const float skin_tint[6][3] = {
+    {1.f,1.f,1.f}, {.93f,.87f,.82f}, {.81f,.72f,.65f},
+    {.66f,.55f,.46f}, {.53f,.42f,.34f}, {.43f,.33f,.27f},
+  };
+  size_t bytes = 0;
+  for (unsigned i = 2; i < HUB_PARTS; ++i)
+    if (head.parts[i].vertices)
+      bytes += head.assets[head.parts[i].asset].count * sizeof(HubVertex) + track_bytes + texture_bytes;
+  model->blocks[2] = malloc(bytes);
+  if (!model->blocks[2]) {
+    mini_player_preview_free(&head);
+    return 0;
+  }
+  uint8_t *cursor = model->blocks[2];
+  for (unsigned i = 2; i < HUB_PARTS; ++i) {
+    const MiniPreviewPart *part = &head.parts[i];
+    if (!part->vertices) continue;
+    const unsigned count = head.assets[part->asset].count;
+    HubVertex *vertices = (HubVertex *)cursor;
+    float *track = (float *)(vertices + count);
+    uint8_t *pixels = (uint8_t *)track + track_bytes;
+    for (unsigned v = 0; v < count; v += 3u) {
+      const MiniPreviewVertex *a = part->vertices + v, *b = a + 1, *c = a + 2;
+      const float ab[3] = {b->x - a->x, b->y - a->y, b->z - a->z};
+      const float ac[3] = {c->x - a->x, c->y - a->y, c->z - a->z};
+      const float normal[3] = {ab[1]*ac[2] - ab[2]*ac[1],
+          ab[2]*ac[0] - ab[0]*ac[2], ab[0]*ac[1] - ab[1]*ac[0]};
+      const float length = sqrtf(normal[0]*normal[0] + normal[1]*normal[1] + normal[2]*normal[2]);
+      for (unsigned j = 0; j < 3u; ++j) {
+        const MiniPreviewVertex *p = a + j;
+        HubVertex *out = vertices + v + j;
+        *out = (HubVertex){.position = {p->x,p->y,p->z}, .uv = {p->u,p->v},
+            .weights = {255,0,0,0}};
+        if (length > 1e-6f) {
+          for (unsigned axis = 0; axis < 3u; ++axis) out->normal[axis] = normal[axis] / length;
+        } else {
+          out->normal[2] = 1.f;
+        }
+      }
+    }
+    for (unsigned pose = 0; pose < pose_count; ++pose)
+      memcpy(track + pose * 12u, align[pose == exhibition_preview_idle_pose(1)], sizeof(align[0]));
+    memcpy(pixels, part->texture, texture_bytes);
+    const float *tone = skin_tint[player->skin];
+    const int generic_face = i == 2u && part->asset == 2u;
+    for (size_t byte = 0; byte < texture_bytes; byte += 4u) {
+      for (unsigned channel = 0; channel < 3u; ++channel) {
+        if (i == 3u) pixels[byte + channel] = (uint8_t)(pixels[byte + channel] * .20f);
+        else if (generic_face) pixels[byte + channel] = (uint8_t)(pixels[byte + channel] * tone[channel]);
+      }
+    }
+    model->part[i] = (HubPart){count, 1u, MINI_PREVIEW_TEXTURE_SIZE,
+        MINI_PREVIEW_TEXTURE_SIZE, vertices, track, pixels};
+    cursor = pixels + texture_bytes;
+  }
+  mini_player_preview_free(&head);
+  return 1;
+}
+
 static HubModel *hub_model_load(uint64_t key, const char **stage) {
   *stage = "allocation";
   HubModel *model = calloc(1, sizeof(*model));
   if (!model) return NULL;
+  const uint32_t selected = (uint32_t)(key >> 32);
+  const CyolTeam *custom = cyol_team((uint32_t)key);
+  const unsigned member = selected & 255u, kind = selected >> 8;
+  const CyolPlayer *profile = custom && member && member <= CYOL_PLAYERS && kind < CYOL_KITS
+      ? &custom->players[member - 1u] : NULL;
   const NxAssetFile file = nx_asset_open_production(EXHIBITION_PREVIEW_MODELS, 96u*1024u*1024u);
   uint32_t skin=0;
   if (!file.file) {
     *stage = "model bank open";
   } else {
     const int loaded = hub_model_block(&file, 0u, model, 0u, &skin) &&
-        hub_model_block(&file, 2u, model, (uint32_t)(key >> 32), &skin);
+        (profile ? hub_model_custom_head(model, profile) :
+                   hub_model_block(&file, 2u, model, selected, &skin));
     fclose(file.file);
     *stage = loaded ? NULL : "model data";
   }
   const size_t kit_bytes=HUB_BODY_W*HUB_KIT_H*4u;
   // Uniform16 fills the first 384 rows of the native 512-row body atlas.
   // The corresponding skin map is the remaining 128 rows, at the original UVs.
-  if (!*stage && !hub_model_kit((uint32_t)key & 0xffffc1ffu, model->kit, kit_bytes))
+  model->height = model->width = 1.f;
+  if (!*stage && profile) {
+    memcpy(model->kit, custom->kits[kind].pixels, kit_bytes);
+    skin = (uint32_t)profile->skin + 1u;
+    model->height = profile->height / 180.f;
+    model->width = .85f + .15f * profile->weight / 75.f;
+  } else if (!*stage && !hub_model_kit((uint32_t)key & 0xffffc1ffu, model->kit, kit_bytes))
     *stage = "uniform data";
   if (!*stage && !hub_model_kit(skin, model->kit + kit_bytes, sizeof(model->kit) - kit_bytes))
     *stage = "skin data";
@@ -219,14 +305,14 @@ static struct {
   EGLContext context;
   uint32_t epoch;
   GLuint program, vao, framebuffer, depth;
-  GLint position, normal, uv, joints, weights, palette, framing, breathing;
+  GLint position, normal, uv, joints, weights, palette, framing, breathing, physique;
   HubModelGl side[2];
   int attempted;
 } hub_gl;
 
 static const char hub_vs[] =
     "attribute vec3 p,n;attribute vec2 uv;attribute vec4 j,w;"
-    "uniform vec4 bones[96];uniform vec3 framing;uniform vec2 breathing;"
+    "uniform vec4 bones[96];uniform vec3 framing;uniform vec2 breathing,physique;"
     "varying mediump vec2 v;varying mediump vec3 surface;"
     "vec3 apply(int b,vec4 q){int i=b*3;return vec3(dot(bones[i],q),dot(bones[i+1],q),dot(bones[i+2],q));}"
     "vec3 skin(vec4 q){return (apply(int(j.x),q)*w.x+apply(int(j.y),q)*w.y+"
@@ -235,7 +321,7 @@ static const char hub_vs[] =
     "void main(){vec3 q=skin(vec4(p,1.));vec3 normal=normalize(skin(vec4(n,0.)));"
     "float upper=smoothstep(.90,1.24,q.y);"
     "q.yz+=breathing*upper;"
-    "q=turn(q);q.x+=framing.x;"
+    "q.xy*=physique;q=turn(q);q.x+=framing.x;"
     "gl_Position=vec4(q.x*1.63,(.952-q.y)*1.004,-q.z*.50,1.-q.z*.070);"
     "v=uv;surface=turn(normal);}";
 static const char hub_fs[] =
@@ -289,6 +375,7 @@ static int hub_gl_init(void) {
   hub_gl.palette = glGetUniformLocation(program, "bones[0]");
   hub_gl.framing = glGetUniformLocation(program, "framing");
   hub_gl.breathing = glGetUniformLocation(program, "breathing");
+  hub_gl.physique = glGetUniformLocation(program, "physique");
   overlay_gen_vertex_arrays(1, &hub_gl.vao);
   glGenFramebuffers(1, &hub_gl.framebuffer);
   glGenRenderbuffers(1, &hub_gl.depth);
@@ -332,6 +419,7 @@ static void hub_gl_upload(HubModelGl *gpu, HubModel *asset) {
 static const uint64_t hub_draw_interval_ns = 80000000ULL;
 
 static const float *hub_intro_palette(const HubModelGl *gpu, unsigned side, uint64_t age) {
+  if (cyol_team((uint32_t)gpu->key)) return NULL;
   const HubPart *part = &gpu->asset->part[0];
   const float *idle = part->track + exhibition_preview_idle_pose(side) * part->joints * 12u;
   return exhibition_preview_intro(side, part->joints, idle, age);
@@ -353,6 +441,7 @@ static void hub_gl_draw(HubModelGl *gpu, unsigned side, uint64_t now) {
   glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
   glUniform3f(hub_gl.framing,0.f,.99156f,side ? -.12963f : .12963f);
   glUniform2f(hub_gl.breathing,.002f*breath,.003f*breath);
+  glUniform2f(hub_gl.physique, gpu->asset->width, gpu->asset->height);
   for (unsigned i = 0; i < HUB_PARTS; ++i) {
     const HubPart *part=&gpu->asset->part[i];
     if (!part->count) continue;

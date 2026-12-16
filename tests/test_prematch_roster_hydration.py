@@ -20,6 +20,7 @@ class PrematchHydrationTests(unittest.TestCase):
 #include <assert.h>
 #include <stdint.h>
 #include <string.h>
+#include "custom_leagues.h"
 #define debugPrintf(...) ((void)0)
 typedef struct { unsigned char bytes[64]; } Player;
 typedef struct { uint16_t locator, padding; uint32_t encoded; uint64_t serial;
@@ -50,6 +51,9 @@ static void exhibition_squad_edit_update_player(void *e, void *key, void *p, uin
 static void *match_squad_data_get_tmpdb_player(void *s, const void *key) {
  return (void *)&((const Member*)key)->copies[0];
 }
+static const CyolPlayer *cyol_fixture_player(uint32_t side, uint32_t id) { return 0; }
+static void cyol_apply_player(void *p, const CyolPlayer *custom) { assert(0); }
+static void *(*live_squad_player_get_player)(const void *, uint32_t);
 '''
         source += function(hooks, 'exhibition_refresh_squad_side_player_stats')
         source += r'''
@@ -99,5 +103,6 @@ int main(void) {
             src = Path(directory) / 'test.c'
             exe = Path(directory) / 'test.exe'
             src.write_text(source, encoding='utf-8')
-            subprocess.run([compiler, '-std=c11', str(src), '-o', str(exe)], check=True, capture_output=True)
+            subprocess.run([compiler, '-std=c11', '-I', str(ROOT / 'source'),
+                            str(src), '-o', str(exe)], check=True, capture_output=True)
             subprocess.run([str(exe)], check=True, capture_output=True)
