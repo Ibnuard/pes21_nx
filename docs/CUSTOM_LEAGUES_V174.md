@@ -8,6 +8,19 @@ keep the source images and can be reopened. Export writes one
 The installation folder is `switch/pes21_nx`. Restart the game after replacing
 the pack.
 
+## Editor language
+
+Select **Bahasa Indonesia** or **English** at the top right. The editor
+starts in Indonesian and remembers the choice in
+`%APPDATA%\FootballNX\creator-language.txt` when the profile is writable.
+The switch updates labels, validation messages and the next PNG guide
+without changing the current selection or pending edits. Use **Apply player
+changes** to commit a player edit before saving. The language preference
+stays outside the project and the Switch pack. Windows controls the native
+file dialog buttons.
+
+## Kits and avatars
+
 The prototype accepts four leagues and twelve clubs. The editor provides
 neutral templates at 2048 × 2048 and 256 × 384 based on the FL27 atlas
 layout. The separate guide identifies the front, back, sleeves, shorts and
@@ -16,7 +29,7 @@ socks. The packer accepts Mobile PNGs and FL27 atlas PNGs at 1024 × 1024 or
 layout. Home and away kits can be selected in Kits. The goalkeeper uses its
 dedicated design.
 
-The Skuad tab accepts an optional PNG, JPG or WebP avatar per player. The
+The Squad tab accepts an optional PNG, JPG or WebP avatar per player. The
 editor crops the photo to a square and packages it at 64 × 64 for Game Plan
 and the match HUD. Removing the photo restores the silhouette. Projects
 from the original editor still open, and packs without avatars remain in

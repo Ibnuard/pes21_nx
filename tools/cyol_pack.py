@@ -8,6 +8,7 @@ import struct
 import tempfile
 
 from PIL import Image, ImageColor, ImageDraw, ImageOps
+from cyol_i18n import ValidationError, translate
 
 ROLES = ("GK", "CB", "LB", "RB", "DMF", "CMF", "LMF", "RMF", "AMF", "LWF", "RWF", "SS", "CF")
 KITS = ("Home", "Away", "Goalkeeper")
@@ -51,38 +52,38 @@ def png(image):
 
 def png_read(data, expected, transparent=False):
     if not 0 < len(data) <= MAX_IMAGE:
-        raise ValueError("Ukuran file PNG di luar batas.")
+        raise ValidationError("png_size")
     with Image.open(BytesIO(data), formats=["PNG"]) as source:
         if source.size != expected:
-            raise ValueError(f"Ukuran PNG harus {expected[0]} × {expected[1]}.")
+            raise ValidationError("png_dimensions", width=expected[0], height=expected[1])
         image = source.convert("RGBA")
     if transparent:
         low, high = image.getchannel("A").getextrema()
         if low != 0 or high == 0:
-            raise ValueError("Logo harus punya latar transparan dan gambar yang terlihat.")
+            raise ValidationError("transparent")
     return image
 
 
 def image_data(path, expected, transparent=False):
     file = Path(path)
     if file.stat().st_size > MAX_IMAGE:
-        raise ValueError("Ukuran file PNG di luar batas.")
+        raise ValidationError("png_size")
     return base64.b64encode(png(png_read(file.read_bytes(), expected, transparent))).decode()
 
 
 def image_from_project(data, expected, transparent=False):
     if len(data) > MAX_IMAGE * 2:
-        raise ValueError("Ukuran gambar proyek di luar batas.")
+        raise ValidationError("image_size")
     return png_read(base64.b64decode(data, validate=True), expected, transparent)
 
 
 def import_kit_data(path):
     file = Path(path)
     if file.stat().st_size > MAX_SOURCE_IMAGE:
-        raise ValueError("Ukuran file kit maksimal 12 MB.")
+        raise ValidationError("kit_size")
     with Image.open(file, formats=["PNG"]) as source:
         if source.size != KIT_SIZE and source.size not in PC_KIT_SIZES:
-            raise ValueError("Atlas kit PNG harus 256 × 384, 1024 × 1024, atau 2048 × 2048.")
+            raise ValidationError("kit_dimensions")
         # FL27 and Uniform16 share the same islands. Scale each axis independently.
         image = source.convert("RGBA").resize(KIT_SIZE, Image.Resampling.BICUBIC)
     return base64.b64encode(png(image)).decode("ascii")
@@ -91,14 +92,14 @@ def import_kit_data(path):
 def import_avatar_data(path):
     file = Path(path)
     if file.stat().st_size > MAX_SOURCE_IMAGE:
-        raise ValueError("Ukuran file avatar maksimal 12 MB.")
+        raise ValidationError("avatar_size")
     with Image.open(file, formats=["PNG", "JPEG", "WEBP"]) as source:
         if min(source.size) < 16 or max(source.size) > 4096:
-            raise ValueError("Lebar dan tinggi avatar harus antara 16 dan 4096 piksel.")
+            raise ValidationError("avatar_dimensions")
         image = ImageOps.fit(ImageOps.exif_transpose(source).convert("RGBA"),
                             AVATAR_SIZE, Image.Resampling.LANCZOS)
     if not image.getchannel("A").getbbox():
-        raise ValueError("Avatar harus berisi gambar yang terlihat.")
+        raise ValidationError("avatar_empty")
     return base64.b64encode(png(image)).decode("ascii")
 
 
@@ -171,7 +172,7 @@ def build_kit_atlas(spec, logo=None):
     return image
 
 
-def blank_kit_template(guides=False, size=KIT_SIZE):
+def blank_kit_template(guides=False, size=KIT_SIZE, language="en"):
     image = build_kit_atlas({"color": "#EEEEEE", "trim": "#C5CBD4", "pattern": "Solid"})
     if size != KIT_SIZE:
         image = image.resize(size, Image.Resampling.NEAREST)
@@ -179,12 +180,15 @@ def blank_kit_template(guides=False, size=KIT_SIZE):
         from PIL import ImageFont
         draw = ImageDraw.Draw(image)
         sx, sy = size[0] / KIT_SIZE[0], size[1] / KIT_SIZE[1]
-        font = ImageFont.load_default(size=round(10 * sy))
         for name, (left, top, right, bottom) in KIT_REGIONS.items():
             box = (int(left * sx), int(top * sy), min(size[0]-1, round((right+1)*sx)-1),
                    min(size[1]-1, round((bottom+1)*sy)-1))
             draw.rectangle(box, outline="#1854A6", width=max(1, round(sx)))
-            draw.text(((box[0]+box[2])/2, (box[1]+box[3])/2), name.split("_")[0].upper(),
+            label = translate(language, name.split("_")[0])
+            font = ImageFont.load_default(size=round(10 * sy))
+            while font.size > 6 and font.getlength(label) > box[2] - box[0] - 4 * sx:
+                font = ImageFont.load_default(size=font.size - 1)
+            draw.text(((box[0]+box[2])/2, (box[1]+box[3])/2), label,
                       anchor="mm", font=font, fill="#123B6B", stroke_width=max(1, round(sx/2)),
                       stroke_fill="white")
     return image
@@ -219,7 +223,7 @@ def kit_preview(texture):
 def text_field(value, size):
     value = value.strip()
     if not value or len(value) >= size or not all(32 <= ord(c) <= 126 for c in value):
-        raise ValueError(f'Nama wajib berisi 1–{size-1} karakter Latin dasar. Nilai: "{value}"')
+        raise ValidationError("name_length", limit=size-1, name=value)
     return value.encode("ascii").ljust(size, b"\0")
 
 
@@ -229,10 +233,10 @@ def player_record(player):
     values = [int(player[key]) for key in keys]
     for key, value, (low, high) in zip(keys, values, limits):
         if not low <= value <= high:
-            raise ValueError(f'{player["name"]}: {key} harus {low}–{high}.')
+            raise ValidationError("range", name=player["name"], field=key, low=low, high=high)
     ident = int(player["id"])
     if not 0 < ident <= 0xffffffff:
-        raise ValueError("ID pemain di luar batas.")
+        raise ValidationError("player_id")
     return struct.pack("<I32s8B", ident, text_field(player["name"], 32), *values)
 
 
@@ -240,23 +244,23 @@ def export_pack(project, path):
     leagues = project["leagues"]
     teams = [(i, t) for i, league in enumerate(leagues) for t in league["teams"]]
     if not 1 <= len(leagues) <= 4 or not 1 <= len(teams) <= 12:
-        raise ValueError("Paket mendukung 1–4 liga dan 1–12 klub.")
+        raise ValidationError("pack_count")
     payload = bytearray()
     avatars = bytearray()
     has_avatar = False
     for league in leagues:
         if not league["teams"]:
-            raise ValueError(f'{league["name"]}: tambahkan setidaknya satu klub.')
+            raise ValidationError("empty_league", name=league["name"])
         payload.extend(text_field(league["name"], 40))
         payload.extend(crest(league, "LGA").resize((128, 128), Image.Resampling.LANCZOS).tobytes())
     ids = set()
     for league, team in teams:
         ident, code = int(team["id"]), team["code"].strip().upper()
         if ident in ids or not 0 < ident < 0x40000000:
-            raise ValueError("ID klub tidak valid atau ganda.")
+            raise ValidationError("club_id")
         ids.add(ident)
         if len(code) != 3 or any(not "A" <= c <= "Z" for c in code):
-            raise ValueError(f'{team["name"]}: inisial harus tiga huruf A–Z.')
+            raise ValidationError("bad_code", name=team["name"])
         payload.extend(struct.pack("<II36s4s", ident, league, text_field(team["name"], 36), code.encode()))
         logo = crest(team, code)
         payload.extend(logo.resize((128, 128), Image.Resampling.LANCZOS).tobytes())
@@ -265,7 +269,7 @@ def export_pack(project, path):
                 any(p["role"] == 0 for p in players[1:11]) or
                 not any(p["role"] == 0 for p in players[11:]) or
                 len({p["shirt"] for p in players}) != 18 or len({p["id"] for p in players}) != 18):
-            raise ValueError(f'{team["name"]}: skuad wajib 18 pemain, nomor unik, 1 GK starter dan 1 GK cadangan.')
+            raise ValidationError("bad_squad", name=team["name"])
         for player in players:
             payload.extend(player_record(player))
             avatar = player_avatar(player)
@@ -274,7 +278,7 @@ def export_pack(project, path):
                 avatars.extend(avatar.tobytes())
                 has_avatar = True
         if len(team["kits"]) != 3:
-            raise ValueError("Klub membutuhkan kit kandang, tandang, dan kiper.")
+            raise ValidationError("missing_kits")
         for spec in team["kits"]:
             texture = kit_template(spec, logo)
             thumbnail = png(kit_preview(texture))

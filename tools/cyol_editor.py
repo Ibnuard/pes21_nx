@@ -2,11 +2,13 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import tkinter as tk
 from tkinter import colorchooser, filedialog, messagebox, ttk
 
-from PIL import Image, ImageTk
+from PIL import Image, ImageTk, UnidentifiedImageError
+from cyol_i18n import LANGUAGES, ValidationError, translate
 
 from cyol_pack import (
     KITS, KIT_SIZE, LOGO_SIZE, PC_KIT_SIZES, ROLES, blank_kit_template, crest,
@@ -15,7 +17,19 @@ from cyol_pack import (
 )
 
 TITLE = "FootballNX League & Team Creator"
-PROJECT_TYPES = [("Proyek FootballNX", "*.cyol.json"), ("JSON", "*.json")]
+PATTERNS = ("Solid", "Vertical", "Horizontal")
+
+
+def preference_path():
+    return Path(os.environ.get("APPDATA") or Path.home()) / "FootballNX" / "creator-language.txt"
+
+
+def read_language():
+    try:
+        value = preference_path().read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        return "id"
+    return value if value in LANGUAGES else "id"
 
 
 class Editor:
@@ -28,15 +42,15 @@ class Editor:
         self.refreshing = False
         self.player_index = None
         self.images = {}
-        self.status = tk.StringVar(value="Proyek contoh siap diekspor.")
+        self.language = tk.StringVar(value=read_language())
+        self.labels = []
+        self.status = tk.StringVar()
+        self.set_status("demo")
         self.name, self.code = tk.StringVar(), tk.StringVar()
-        self.kit_kind = tk.StringVar(value=KITS[0])
-        self.kit_pattern = tk.StringVar()
         self.template_size = tk.StringVar(value="PC 2048 × 2048")
         self.player_vars = {key: tk.StringVar() for key in (
             "name", "shirt", "role", "overall", "height", "weight", "face", "hair", "skin")}
 
-        root.title(TITLE)
         root.geometry("1120x750")
         root.minsize(900, 640)
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -46,12 +60,20 @@ class Editor:
         style.configure("Treeview", rowheight=25)
         frame = ttk.Frame(root, padding=18)
         frame.pack(fill="both", expand=True)
-        ttk.Label(frame, text="League & Team Creator", style="Title.TLabel").pack(anchor="w")
+        header = ttk.Frame(frame)
+        header.pack(fill="x")
+        self.label(header, "title", style="Title.TLabel").pack(side="left")
+        languages = ttk.Frame(header)
+        languages.pack(side="right", anchor="center")
+        self.label(languages, "language", style="Section.TLabel").pack(side="left", padx=(0, 6))
+        for code, name in LANGUAGES.items():
+            ttk.Radiobutton(languages, text=name, value=code, variable=self.language,
+                            command=self.change_language).pack(side="left", padx=(8, 0))
         toolbar = ttk.Frame(frame)
         toolbar.pack(fill="x", pady=(12, 14))
-        for label, action in (("Proyek baru", self.new_project), ("Buka proyek", self.open),
-                              ("Simpan proyek", self.save), ("Export ke Switch", self.export)):
-            ttk.Button(toolbar, text=label, command=action).pack(side="left", padx=(0, 8))
+        for label, action in (("new", self.new_project), ("open", self.open),
+                              ("save", self.save), ("export", self.export)):
+            self.button(toolbar, label, action).pack(side="left", padx=(0, 8))
         body = ttk.Panedwindow(frame, orient="horizontal")
         body.pack(fill="both", expand=True)
         sidebar = ttk.Frame(body, padding=(0, 0, 10, 0))
@@ -61,24 +83,23 @@ class Editor:
         self.tree.bind("<<TreeviewSelect>>", self.pick)
         actions = ttk.Frame(sidebar)
         actions.pack(fill="x", pady=(8, 0))
-        for label, action in (("+ Liga", self.add_league), ("+ Tim", self.add_team), ("Hapus", self.delete)):
-            ttk.Button(actions, text=label, command=action).pack(side="left", padx=(0, 3))
+        for label, action in (("league", self.add_league), ("team", self.add_team), ("delete", self.delete)):
+            self.button(actions, label, action).pack(side="left", padx=(0, 3))
 
         self.tabs = ttk.Notebook(body)
         body.add(self.tabs, weight=3)
         identity = ttk.Frame(self.tabs, padding=16)
         squad = ttk.Frame(self.tabs, padding=16)
         kits = ttk.Frame(self.tabs, padding=16)
-        self.tabs.add(identity, text="Identitas")
-        self.tabs.add(squad, text="Skuad")
-        self.tabs.add(kits, text="Kit")
-        self.labelled(identity, "Nama", self.name, 0)
-        self.code_entry = self.labelled(identity, "Inisial tim", self.code, 1)
+        for tab in (identity, squad, kits):
+            self.tabs.add(tab)
+        self.labelled(identity, "name", self.name, 0)
+        self.code_entry = self.labelled(identity, "code", self.code, 1)
         self.logo = ttk.Label(identity)
         self.logo.grid(row=2, column=0, columnspan=2, pady=(16, 12), sticky="w")
-        ttk.Button(identity, text="Impor logo PNG", command=self.import_logo).grid(row=3, column=0, sticky="w")
-        ttk.Button(identity, text="Pakai logo bawaan", command=self.clear_logo).grid(row=3, column=1, sticky="w")
-        ttk.Label(identity, text="Logo PNG 256 × 256 dengan latar transparan").grid(
+        self.button(identity, "import_logo", self.import_logo).grid(row=3, column=0, sticky="w")
+        self.button(identity, "default_logo", self.clear_logo).grid(row=3, column=1, sticky="w")
+        self.label(identity, "logo_hint").grid(
             row=4, column=0, columnspan=2, sticky="w", pady=(7, 0))
 
         list_wrap = ttk.Frame(squad)
@@ -89,22 +110,20 @@ class Editor:
         self.players.configure(yscrollcommand=scrollbar.set)
         scrollbar.pack(side="right", fill="y")
         self.players.pack(side="left", fill="both", expand=True)
-        for column, label, width in (("shirt", "No.", 45), ("name", "Pemain", 170),
-                                      ("role", "Posisi", 60), ("ovr", "OVR", 50), ("lineup", "Skuad", 90)):
-            self.players.heading(column, text=label)
+        for column, width in (("shirt", 45), ("name", 170), ("role", 80), ("ovr", 50), ("lineup", 100)):
             self.players.column(column, width=width, stretch=column == "name")
         self.players.bind("<<TreeviewSelect>>", self.pick_player)
         editor = ttk.Frame(squad)
         editor.pack(fill="x", pady=(12, 0))
-        for i, (key, label, limits) in enumerate((
-            ("name", "Nama", None), ("shirt", "Nomor", (1, 99)), ("role", "Posisi", ROLES),
-            ("overall", "Target OVR", (40, 99)), ("height", "Tinggi (cm)", (150, 210)),
-            ("weight", "Berat (kg)", (45, 110)), ("face", "Wajah PES", (0, 255)),
-            ("hair", "Rambut PES", (0, 255)), ("skin", "Warna kulit", (0, 5)),
+        for i, (key, limits) in enumerate((
+            ("name", None), ("shirt", (1, 99)), ("role", ROLES),
+            ("overall", (40, 99)), ("height", (150, 210)), ("weight", (45, 110)),
+            ("face", (0, 255)), ("hair", (0, 255)), ("skin", (0, 5)),
         )):
             row, column = divmod(i, 3)
-            ttk.Label(editor, text=label).grid(row=row * 2, column=column, sticky="w", padx=(0, 14))
-            options = {"textvariable": self.player_vars[key], "width": 19}
+            editor.columnconfigure(column, weight=1)
+            self.label(editor, key).grid(row=row * 2, column=column, sticky="w", padx=(0, 10))
+            options = {"textvariable": self.player_vars[key], "width": 13}
             if key == "role":
                 field = ttk.Combobox(editor, **options, values=limits, state="readonly")
             elif limits:
@@ -112,29 +131,28 @@ class Editor:
             else:
                 field = ttk.Entry(editor, **options)
             field.grid(row=row * 2 + 1, column=column, sticky="ew", padx=(0, 14), pady=(1, 7))
-        ttk.Button(squad, text="Terapkan pemain", command=self.apply_player).pack(anchor="w")
+        self.button(squad, "apply", self.apply_player).pack(anchor="w")
         avatar = ttk.Frame(editor)
         avatar.grid(row=0, column=3, rowspan=6, sticky="n", padx=(6, 0))
         self.avatar_image = ttk.Label(avatar, anchor="center")
         self.avatar_image.pack(fill="x", pady=(0, 4))
-        self.avatar_status = ttk.Label(avatar, text="Siluet bawaan")
+        self.avatar_status = ttk.Label(avatar)
         self.avatar_status.pack()
-        self.avatar_import = ttk.Button(avatar, text="Impor avatar", command=self.import_avatar)
+        self.avatar_import = self.button(avatar, "import_avatar", self.import_avatar)
         self.avatar_import.pack(fill="x", pady=(4, 3))
-        self.avatar_clear = ttk.Button(avatar, text="Hapus avatar", command=self.clear_avatar)
+        self.avatar_clear = self.button(avatar, "clear_avatar", self.clear_avatar)
         self.avatar_clear.pack(fill="x")
 
         kit_control = ttk.Frame(kits)
         kit_control.pack(fill="x")
-        kind = ttk.Combobox(kit_control, state="readonly", values=KITS, textvariable=self.kit_kind, width=15)
-        kind.pack(side="left", padx=(0, 8))
-        kind.bind("<<ComboboxSelected>>", self.refresh_kit)
-        pattern = ttk.Combobox(kit_control, state="readonly",
-                               values=("Solid", "Vertical", "Horizontal"), textvariable=self.kit_pattern, width=12)
-        pattern.pack(side="left")
-        pattern.bind("<<ComboboxSelected>>", self.change_pattern)
-        ttk.Button(kit_control, text="Warna utama", command=lambda: self.change_color("color")).pack(side="left")
-        ttk.Button(kit_control, text="Warna aksen", command=lambda: self.change_color("trim")).pack(side="left")
+        self.kit_kind = ttk.Combobox(kit_control, state="readonly", width=14)
+        self.kit_kind.pack(side="left", padx=(0, 8))
+        self.kit_kind.bind("<<ComboboxSelected>>", self.refresh_kit)
+        self.kit_pattern = ttk.Combobox(kit_control, state="readonly", width=12)
+        self.kit_pattern.pack(side="left", padx=(0, 8))
+        self.kit_pattern.bind("<<ComboboxSelected>>", self.change_pattern)
+        self.button(kit_control, "primary", lambda: self.change_color("color")).pack(side="left")
+        self.button(kit_control, "trim", lambda: self.change_color("trim")).pack(side="left")
         self.kit_summary = ttk.Label(kits)
         self.kit_summary.pack(anchor="w", pady=(8, 0))
         previews = ttk.Frame(kits)
@@ -144,21 +162,72 @@ class Editor:
         self.kit_atlas.pack(side="left")
         kit_actions = ttk.Frame(kits)
         kit_actions.pack(anchor="w")
-        for label, action in (("Simpan template PNG", self.save_template), ("Impor desain PNG", self.import_kit),
-                              ("Pakai template bawaan", self.clear_kit)):
-            ttk.Button(kit_actions, text=label, command=action).pack(side="left", padx=(0, 5))
+        for label, action in (("template", self.save_template), ("import_kit", self.import_kit),
+                              ("default_kit", self.clear_kit)):
+            self.button(kit_actions, label, action).pack(side="left", padx=(0, 5))
         ttk.Combobox(kit_actions, state="readonly", textvariable=self.template_size,
                      values=("PC 2048 × 2048", "Switch 256 × 384"), width=17).pack(side="left")
-        ttk.Label(kits, text="Impor atlas PNG FL27 atau Switch. Template polos dan panduan disimpan terpisah.").pack(
+        self.label(kits, "kit_hint", wraplength=570).pack(
             anchor="w", pady=(8, 0))
         ttk.Label(frame, textvariable=self.status).pack(fill="x", pady=(10, 0))
         self.name.trace_add("write", self.update_identity)
         self.code.trace_add("write", self.update_identity)
+        self.translate_widgets()
         self.rebuild("0:0")
 
-    @staticmethod
-    def labelled(frame, label, variable, row):
-        ttk.Label(frame, text=label).grid(row=row, column=0, sticky="w", padx=(0, 15), pady=6)
+    def tr(self, key, **values):
+        return translate(self.language.get(), key, **values)
+
+    def label(self, parent, key, **options):
+        widget = ttk.Label(parent, **options)
+        self.labels.append((widget, key))
+        return widget
+
+    def button(self, parent, key, action):
+        widget = ttk.Button(parent, command=action)
+        self.labels.append((widget, key))
+        return widget
+
+    def set_status(self, key, **values):
+        self.status_message = key, values
+        self.status.set(self.tr(key, **values))
+
+    def change_language(self):
+        self.translate_widgets()
+        try:
+            path = preference_path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(self.language.get(), encoding="utf-8")
+        except OSError:
+            # A read-only Windows profile can still switch for this session.
+            pass
+
+    def translate_widgets(self):
+        # Only relabel existing controls. Rebuilding would discard pending player edits.
+        self.root.title("FootballNX " + self.tr("title"))
+        for widget, key in self.labels:
+            widget.configure(text=self.tr(key))
+        for i, key in enumerate(("identity", "squad", "kits")):
+            self.tabs.tab(i, text=self.tr(key))
+        for column, key in zip(self.players["columns"], ("number", "player", "role", "ovr", "lineup")):
+            self.players.heading(column, text=self.tr(key))
+        for i, item in enumerate(self.players.get_children()):
+            self.players.set(item, "lineup", self.tr("starter" if i < 11 else "sub"))
+        self.avatar_status.configure(text=self.tr("custom_avatar" if "avatar" in self.images else "default_avatar"))
+        for combo, keys in ((self.kit_kind, KITS), (self.kit_pattern, PATTERNS)):
+            index = max(0, combo.current())
+            combo.configure(values=[self.tr(key) for key in keys])
+            combo.current(index)
+        if self.kit():
+            self.update_kit_label(self.kit())
+        key, values = self.status_message
+        self.status.set(self.tr(key, **values))
+
+    def project_types(self):
+        return [(self.tr("project_type"), "*.cyol.json"), ("JSON", "*.json")]
+
+    def labelled(self, frame, label, variable, row):
+        self.label(frame, label).grid(row=row, column=0, sticky="w", padx=(0, 15), pady=6)
         entry = ttk.Entry(frame, textvariable=variable, width=35)
         entry.grid(row=row, column=1, sticky="w")
         return entry
@@ -170,9 +239,9 @@ class Editor:
         league = self.project["leagues"][li]
         return league["teams"][ti] if ti is not None else None if team_only else league
 
-    def mark(self, status="Perubahan belum disimpan."):
+    def mark(self, key="unsaved", **values):
         self.dirty = True
-        self.status.set(status)
+        self.set_status(key, **values)
 
     def rebuild(self, selected=None):
         self.tree.delete(*self.tree.get_children())
@@ -230,11 +299,12 @@ class Editor:
         self.mark()
 
     def choose_image(self, size, transparent=False):
-        path = filedialog.askopenfilename(filetypes=[("Gambar PNG", "*.png")], parent=self.root)
+        path = filedialog.askopenfilename(title=self.tr("import_logo"),
+                                         filetypes=[(self.tr("png_type"), "*.png")], parent=self.root)
         if path:
             try:
                 return image_data(path, size, transparent)
-            except (OSError, ValueError) as error:
+            except (OSError, ValueError, Image.DecompressionBombError) as error:
                 self.error(error)
         return ""
 
@@ -258,7 +328,7 @@ class Editor:
         if team := self.record(True):
             for i, player in enumerate(team["players"]):
                 self.players.insert("", "end", iid=str(i), values=(player["shirt"], player["name"],
-                    ROLES[player["role"]], player["overall"], "Starter" if i < 11 else "Cadangan"))
+                    ROLES[player["role"]], player["overall"], self.tr("starter" if i < 11 else "sub")))
             self.players.selection_set(str(selected))
         self.pick_player()
 
@@ -274,7 +344,7 @@ class Editor:
     def refresh_avatar(self, player):
         photo = player_avatar(player)
         self.picture(self.avatar_image, "avatar", photo, (64, 64))
-        self.avatar_status.configure(text="Avatar kustom" if photo else "Siluet bawaan")
+        self.avatar_status.configure(text=self.tr("custom_avatar" if photo else "default_avatar"))
         self.avatar_import.configure(state="normal" if player else "disabled")
         self.avatar_clear.configure(state="normal" if photo else "disabled")
 
@@ -282,7 +352,8 @@ class Editor:
         team, index = self.record(True), self.player_index
         if team is None or index is None:
             return
-        path = filedialog.askopenfilename(filetypes=[("Gambar avatar", "*.png *.jpg *.jpeg *.webp")],
+        path = filedialog.askopenfilename(title=self.tr("import_avatar"),
+                                          filetypes=[(self.tr("avatar_type"), "*.png *.jpg *.jpeg *.webp")],
                                           parent=self.root)
         if not path:
             return
@@ -290,7 +361,7 @@ class Editor:
             player = team["players"][index]
             player["avatar"] = import_avatar_data(path)
             self.refresh_avatar(player)
-            self.mark(f'Avatar disimpan untuk {player["name"]}.')
+            self.mark("avatar_set", name=player["name"])
         except (OSError, ValueError, Image.DecompressionBombError) as error:
             self.error(error)
 
@@ -300,7 +371,7 @@ class Editor:
             player = team["players"][index]
             player.pop("avatar", None)
             self.refresh_avatar(player)
-            self.mark(f'{player["name"]} memakai siluet bawaan.')
+            self.mark("avatar_reset", name=player["name"])
 
     def apply_player(self):
         team = self.record(True)
@@ -310,11 +381,19 @@ class Editor:
         try:
             player = dict(team["players"][index])
             for key, var in self.player_vars.items():
-                player[key] = var.get().strip() if key == "name" else ROLES.index(var.get()) if key == "role" else int(var.get())
+                if key == "name":
+                    player[key] = var.get().strip()
+                elif key == "role":
+                    player[key] = ROLES.index(var.get())
+                else:
+                    try:
+                        player[key] = int(var.get())
+                    except ValueError as error:
+                        raise ValidationError("integer", field=key) from error
             from cyol_pack import player_record
             player_record(player)
             if any(p["shirt"] == player["shirt"] for i, p in enumerate(team["players"]) if i != index):
-                raise ValueError("Nomor punggung sudah dipakai di tim ini.")
+                raise ValidationError("duplicate_shirt")
             team["players"][index] = player
             self.refresh_players(index)
             self.mark()
@@ -323,29 +402,34 @@ class Editor:
 
     def kit(self):
         team = self.record(True)
-        return team["kits"][KITS.index(self.kit_kind.get())] if team else None
+        return team["kits"][self.kit_kind.current()] if team else None
+
+    def update_kit_label(self, spec):
+        self.kit_summary["text"] = self.tr("imported") if spec["png"] else f'{spec["color"]}   {spec["trim"]}'
 
     def refresh_kit(self, _event=None):
         team, spec = self.record(True), self.kit()
         if not team:
+            self.kit_summary["text"] = ""
             self.picture(self.kit_image, "kit", None, (256, 256))
             self.picture(self.kit_atlas, "atlas", None, (256, 300))
             return
-        self.kit_pattern.set(spec["pattern"])
-        self.kit_summary["text"] = "Desain PNG impor" if spec["png"] else f'{spec["color"]}   {spec["trim"]}'
+        self.kit_pattern.current(PATTERNS.index(spec["pattern"]))
+        self.update_kit_label(spec)
         texture = kit_template(spec, crest(team, team["code"][:3]))
         self.picture(self.kit_image, "kit", kit_preview(texture), (248, 248))
         self.picture(self.kit_atlas, "atlas", texture, (213, 320))
 
     def change_pattern(self, _event=None):
         if spec := self.kit():
-            spec.update(pattern=self.kit_pattern.get(), png="")
+            spec.update(pattern=PATTERNS[self.kit_pattern.current()], png="")
             self.refresh_kit()
             self.mark()
 
     def change_color(self, key):
         if spec := self.kit():
-            _, color = colorchooser.askcolor(spec[key], parent=self.root)
+            _, color = colorchooser.askcolor(spec[key], title=self.tr("primary" if key == "color" else "trim"),
+                                             parent=self.root)
             if color:
                 spec[key] = color
                 spec["png"] = ""
@@ -362,7 +446,8 @@ class Editor:
         spec = self.kit()
         if not spec:
             return
-        path = filedialog.askopenfilename(filetypes=[("Atlas kit PNG", "*.png")], parent=self.root)
+        path = filedialog.askopenfilename(title=self.tr("import_kit"),
+                                          filetypes=[(self.tr("kit_type"), "*.png")], parent=self.root)
         if path:
             try:
                 spec["png"] = import_kit_data(path)
@@ -375,23 +460,23 @@ class Editor:
         pc = self.template_size.get().startswith("PC")
         size = PC_KIT_SIZES[-1] if pc else KIT_SIZE
         filename = "kit-template-fl27.png" if pc else "kit-template-switch.png"
-        path = filedialog.asksaveasfilename(defaultextension=".png", initialfile=filename,
+        path = filedialog.asksaveasfilename(title=self.tr("template"), defaultextension=".png", initialfile=filename,
                                             filetypes=[("PNG", "*.png")], parent=self.root)
         if path:
             try:
                 destination = Path(path)
                 destination.write_bytes(png(blank_kit_template(size=size)))
-                destination.with_stem(destination.stem + "-panduan").write_bytes(
-                    png(blank_kit_template(guides=True, size=size)))
-                self.status.set(f"Template dan panduan tersimpan di {destination.parent}.")
+                destination.with_stem(destination.stem + "-" + self.tr("guide")).write_bytes(
+                    png(blank_kit_template(guides=True, size=size, language=self.language.get())))
+                self.set_status("template_saved", path=destination.parent)
             except (OSError, ValueError) as error:
                 self.error(error)
 
     def add_league(self):
         leagues = self.project["leagues"]
         if len(leagues) >= 4:
-            return self.error("Batas prototipe adalah empat liga.")
-        leagues.append(new_league())
+            return self.error(ValidationError("max_leagues"))
+        leagues.append(new_league(self.tr("new_league")))
         self.rebuild(str(len(leagues) - 1))
         self.mark()
 
@@ -401,16 +486,16 @@ class Editor:
         league = self.selection[0]
         all_teams = [t for item in self.project["leagues"] for t in item["teams"]]
         if len(all_teams) >= 12:
-            return self.error("Batas prototipe adalah 12 klub per file.")
+            return self.error(ValidationError("max_teams"))
         teams = self.project["leagues"][league]["teams"]
         ident = max((t["id"] for t in all_teams), default=0) + 1
-        teams.append(new_team(ident))
+        teams.append(new_team(ident, self.tr("new_team")))
         self.rebuild(f"{league}:{len(teams)-1}")
         self.mark()
 
     def delete(self):
         rec = self.record()
-        if rec and messagebox.askyesno(TITLE, f'Hapus "{rec["name"]}" dari proyek?', parent=self.root):
+        if rec and messagebox.askyesno(self.root.title(), self.tr("confirm_delete", name=rec["name"]), parent=self.root):
             li, ti = self.selection
             if ti is None:
                 del self.project["leagues"][li]
@@ -420,56 +505,56 @@ class Editor:
             self.mark()
 
     def discard(self):
-        return not self.dirty or messagebox.askyesno(TITLE, "Tinggalkan perubahan yang belum disimpan?", parent=self.root)
+        return not self.dirty or messagebox.askyesno(self.root.title(), self.tr("discard"), parent=self.root)
 
     def new_project(self):
         if self.discard():
-            self.project, self.path = {"version": 1, "leagues": [new_league()]}, None
+            self.project, self.path = {"version": 1, "leagues": [new_league(self.tr("new_league"))]}, None
             self.dirty = False
             self.rebuild("0")
-            self.status.set("Proyek baru.")
+            self.set_status("created")
 
     def open(self):
         if not self.discard():
             return
-        path = filedialog.askopenfilename(filetypes=PROJECT_TYPES, parent=self.root)
+        path = filedialog.askopenfilename(title=self.tr("open"), filetypes=self.project_types(), parent=self.root)
         if path:
             try:
                 document = Path(path)
                 if document.stat().st_size > 80 * 1024 * 1024:
-                    raise ValueError("Ukuran proyek di luar batas.")
+                    raise ValidationError("project_size")
                 data = json.loads(document.read_text(encoding="utf-8"))
-                if data.get("version") != 1 or not isinstance(data["leagues"], list):
-                    raise ValueError("Format proyek tidak didukung.")
+                if not isinstance(data, dict) or data.get("version") != 1 or not isinstance(data.get("leagues"), list):
+                    raise ValidationError("project_format")
                 self.project, self.path, self.dirty = data, document, False
                 self.rebuild()
-                self.status.set(f"Proyek dibuka dari {document.name}.")
+                self.set_status("opened", path=document.name)
             except (OSError, ValueError, KeyError, TypeError) as error:
                 self.error(error)
 
     def save(self):
         if self.path is None:
-            path = filedialog.asksaveasfilename(initialfile="MyLeague.cyol.json",
-                defaultextension=".cyol.json", filetypes=PROJECT_TYPES, parent=self.root)
+            path = filedialog.asksaveasfilename(title=self.tr("save"), initialfile="MyLeague.cyol.json",
+                defaultextension=".cyol.json", filetypes=self.project_types(), parent=self.root)
             if not path:
                 return
             self.path = Path(path)
         try:
             self.path.write_text(json.dumps(self.project, indent=2) + "\n", encoding="utf-8")
             self.dirty = False
-            self.status.set(f"Proyek tersimpan di {self.path.name}.")
+            self.set_status("saved", path=self.path.name)
         except OSError as error:
             self.error(error)
 
     def export(self):
-        path = filedialog.asksaveasfilename(initialfile="CustomLeagues.fnx",
+        path = filedialog.asksaveasfilename(title=self.tr("export"), initialfile="CustomLeagues.fnx",
             defaultextension=".fnx", filetypes=[("FootballNX", "*.fnx")], parent=self.root)
         if path:
             try:
                 destination = Path(path).with_name("CustomLeagues.fnx")
                 export_pack(self.project, destination)
-                self.status.set(f"{destination} siap disalin ke pes21_nx.")
-                messagebox.showinfo(TITLE, "CustomLeagues.fnx siap disalin ke folder pes21_nx.", parent=self.root)
+                self.set_status("exported", path=destination)
+                messagebox.showinfo(self.root.title(), self.tr("exported", path=destination.name), parent=self.root)
             except (OSError, ValueError, KeyError, TypeError) as error:
                 self.error(error)
 
@@ -478,7 +563,17 @@ class Editor:
             self.root.destroy()
 
     def error(self, error):
-        messagebox.showerror(TITLE, str(error), parent=self.root)
+        if isinstance(error, ValidationError):
+            message = error.localized(self.language.get())
+        elif isinstance(error, (UnidentifiedImageError, Image.DecompressionBombError)):
+            message = self.tr("invalid_image")
+        elif isinstance(error, OSError):
+            message = self.tr("file_error")
+        elif isinstance(error, json.JSONDecodeError):
+            message = self.tr("project_format")
+        else:
+            message = self.tr("invalid_data")
+        messagebox.showerror(self.root.title(), message, parent=self.root)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,138 @@
+"""Strings shared by the Windows creator and its pack validation errors."""
+
+LANGUAGES = {"id": "Bahasa Indonesia", "en": "English"}
+
+# Indonesian and English. Project data and kit pattern identifiers stay unchanged.
+TEXT = {
+    "title": ("Pembuat Liga dan Tim", "League & Team Creator"),
+    "language": ("Bahasa", "Language"),
+    "new": ("Proyek baru", "New project"),
+    "open": ("Buka proyek", "Open project"),
+    "save": ("Simpan proyek", "Save project"),
+    "export": ("Ekspor ke Switch", "Export to Switch"),
+    "league": ("+ Liga", "+ League"),
+    "team": ("+ Tim", "+ Team"),
+    "delete": ("Hapus", "Delete"),
+    "identity": ("Identitas", "Identity"),
+    "squad": ("Skuad", "Squad"),
+    "kits": ("Seragam", "Kits"),
+    "name": ("Nama", "Name"),
+    "code": ("Inisial tim", "Team code"),
+    "import_logo": ("Impor logo PNG", "Import PNG crest"),
+    "default_logo": ("Pakai logo bawaan", "Use default crest"),
+    "logo_hint": ("Gunakan PNG 256 × 256 dengan latar transparan.",
+                  "Use a 256 × 256 PNG with a transparent background."),
+    "number": ("No.", "No."),
+    "player": ("Pemain", "Player"),
+    "role": ("Posisi", "Position"),
+    "ovr": ("OVR", "OVR"),
+    "lineup": ("Susunan", "Lineup"),
+    "starter": ("Starter", "Starter"),
+    "sub": ("Cadangan", "Substitute"),
+    "shirt": ("Nomor punggung", "Shirt number"),
+    "overall": ("Target OVR", "Target OVR"),
+    "height": ("Tinggi (cm)", "Height (cm)"),
+    "weight": ("Berat (kg)", "Weight (kg)"),
+    "face": ("Wajah PES", "PES face"),
+    "hair": ("Rambut PES", "PES hair"),
+    "skin": ("Warna kulit", "Skin tone"),
+    "apply": ("Terapkan perubahan", "Apply player changes"),
+    "default_avatar": ("Siluet bawaan", "Default silhouette"),
+    "custom_avatar": ("Avatar kustom", "Custom avatar"),
+    "import_avatar": ("Impor avatar", "Import avatar"),
+    "clear_avatar": ("Hapus avatar", "Remove avatar"),
+    "Home": ("Kandang", "Home"),
+    "Away": ("Tandang", "Away"),
+    "Goalkeeper": ("Kiper", "Goalkeeper"),
+    "Solid": ("Polos", "Solid"),
+    "Vertical": ("Vertikal", "Vertical"),
+    "Horizontal": ("Horizontal", "Horizontal"),
+    "primary": ("Warna utama", "Main color"),
+    "trim": ("Warna aksen", "Accent color"),
+    "imported": ("Desain PNG impor", "Imported PNG design"),
+    "template": ("Simpan template PNG", "Save PNG template"),
+    "import_kit": ("Impor desain PNG", "Import PNG design"),
+    "default_kit": ("Pakai desain bawaan", "Use default design"),
+    "kit_hint": ("Impor PNG FL27 atau Switch. Template polos dan panduan disimpan terpisah.",
+                 "Import a PNG for FL27 or Switch. The blank template and guide are saved separately."),
+    "guide": ("panduan", "guide"),
+    "back": ("BELAKANG", "BACK"),
+    "front": ("DEPAN", "FRONT"),
+    "sleeve": ("LENGAN", "SLEEVE"),
+    "sock": ("KAUS KAKI", "SOCK"),
+    "shorts": ("CELANA", "SHORTS"),
+    "project_type": ("Proyek FootballNX", "FootballNX project"),
+    "png_type": ("Gambar PNG", "PNG image"),
+    "avatar_type": ("Gambar avatar", "Avatar image"),
+    "kit_type": ("Atlas seragam PNG", "PNG kit atlas"),
+    "new_league": ("Liga Saya", "My League"),
+    "new_team": ("Klub Saya", "My Club"),
+    "demo": ("Proyek contoh siap diekspor.", "The sample project is ready to export."),
+    "unsaved": ("Perubahan belum disimpan.", "You have unsaved changes."),
+    "avatar_set": ("Avatar {name} sudah diperbarui.", "Updated the avatar for {name}."),
+    "avatar_reset": ("{name} memakai siluet bawaan.", "{name} now uses the default silhouette."),
+    "template_saved": ("Template dan panduan tersimpan di {path}.", "Saved the template and guide in {path}."),
+    "confirm_delete": ('Hapus "{name}" dari proyek?', 'Remove "{name}" from this project?'),
+    "discard": ("Abaikan perubahan yang belum disimpan?", "Discard unsaved changes?"),
+    "created": ("Proyek baru dibuat.", "Created a new project."),
+    "opened": ("Proyek {path} dibuka.", "Opened {path}."),
+    "saved": ("Proyek disimpan di {path}.", "Saved the project to {path}."),
+    "exported": ("{path} siap disalin ke folder pes21_nx.", "Copy {path} to the pes21_nx folder."),
+    "max_leagues": ("Satu proyek bisa berisi maksimal 4 liga.", "A project can contain up to 4 leagues."),
+    "max_teams": ("Satu proyek bisa berisi maksimal 12 klub.", "A project can contain up to 12 clubs."),
+    "project_size": ("Ukuran proyek maksimal 80 MB.", "The project cannot exceed 80 MB."),
+    "project_format": ("Format proyek tidak didukung.", "Unsupported project format."),
+    "duplicate_shirt": ("Nomor punggung sudah dipakai di tim ini.", "Another player on this team uses that number."),
+    "integer": ("Masukkan angka bulat untuk kolom {field}.", "Enter a whole number for {field}."),
+    "file_error": ("File tidak dapat dibaca atau disimpan. Periksa format dan izin akses.",
+                   "Cannot read or save the file. Check the file format and permissions."),
+    "invalid_image": ("Format gambar tidak sesuai atau gambar rusak.", "Unsupported or damaged image."),
+    "invalid_data": ("Periksa kembali data proyek dan gambar yang diimpor.",
+                     "Check the project data and imported images."),
+    "png_size": ("Ukuran file PNG harus antara 1 byte dan 4 MB.", "The PNG must be between 1 byte and 4 MB."),
+    "png_dimensions": ("Ukuran PNG harus {width} × {height}.", "The PNG must be {width} × {height}."),
+    "transparent": ("Logo harus punya latar transparan dan gambar yang terlihat.",
+                    "The crest needs a transparent background and a visible design."),
+    "image_size": ("Ukuran gambar proyek di luar batas.", "The project image is too large."),
+    "kit_size": ("Ukuran file seragam maksimal 12 MB.", "The kit file cannot exceed 12 MB."),
+    "kit_dimensions": ("Atlas kit PNG harus 256 × 384, 1024 × 1024, atau 2048 × 2048.",
+                       "The kit PNG must be 256 × 384, 1024 × 1024, or 2048 × 2048."),
+    "avatar_size": ("Ukuran file avatar maksimal 12 MB.", "The avatar file cannot exceed 12 MB."),
+    "avatar_dimensions": ("Lebar dan tinggi avatar harus antara 16 dan 4096 piksel.",
+                          "Avatar width and height must each be between 16 and 4096 pixels."),
+    "avatar_empty": ("Avatar harus berisi gambar yang terlihat.", "The avatar must contain a visible image."),
+    "name_length": ('Gunakan 1 sampai {limit} karakter Latin dasar untuk nama "{name}".',
+                    'Use 1 to {limit} basic Latin characters for the name "{name}".'),
+    "range": ("{field} untuk {name} harus antara {low} dan {high}.",
+              "{field} for {name} must be between {low} and {high}."),
+    "player_id": ("ID pemain di luar batas.", "Player ID is out of range."),
+    "pack_count": ("Paket harus berisi 1 sampai 4 liga dan 1 sampai 12 klub.",
+                   "A pack needs 1 to 4 leagues and 1 to 12 clubs."),
+    "empty_league": ("Tambahkan setidaknya satu klub ke {name}.", "Add at least one club to {name}."),
+    "club_id": ("ID klub tidak valid atau ganda.", "Club ID is invalid or duplicated."),
+    "bad_code": ("Gunakan tiga huruf A sampai Z untuk inisial {name}.",
+                 "Use three letters from A to Z for the {name} team code."),
+    "bad_squad": ("{name} perlu 18 pemain dengan nomor unik dan ID unik, satu kiper starter dan minimal satu kiper cadangan.",
+                  "{name} needs 18 players with unique numbers and IDs, one starting goalkeeper and at least one backup."),
+    "missing_kits": ("Klub membutuhkan seragam kandang, tandang, dan kiper.",
+                     "The club needs home, away and goalkeeper kits."),
+}
+
+
+def translate(language, key, **values):
+    return TEXT[key][1 if language == "en" else 0].format(**values)
+
+
+class ValidationError(ValueError):
+    """Keep validation independent of the editor's current language."""
+
+    def __init__(self, key, **values):
+        self.key = key
+        self.values = values
+        super().__init__(self.localized("id"))
+
+    def localized(self, language):
+        values = self.values.copy()
+        if "field" in values:
+            values["field"] = translate(language, values["field"])
+        return translate(language, self.key, **values)
