@@ -22,6 +22,7 @@ static const VideoOption video_options[VIDEO_ROW_COUNT] = {
   [VIDEO_PLAYLIST]  = {"CUSTOM PLAYLIST", NULL, {"OFF", "ON"}, 2},
   [VIDEO_RESOLUTION] = {"RESOLUTION", "video_resolution",
                          {"LOW", "STANDARD", "HIGH"}, DISPLAY_RESOLUTION_COUNT},
+  [VIDEO_COMMENTARY] = {"COMMENTARY LANGUAGE", "commentary_language", {"ENGLISH", "ARABIC"}, 2},
   [VIDEO_SHARPNESS] = {"SHARPNESS", "video_sharpness", {"PRESET", "OFF", "LOW", "HIGH"}, 4},
   [VIDEO_AA]        = {"ANTI-ALIASING", "video_aa", {"PRESET", "OFF", "FXAA"}, 3},
   [VIDEO_FILTER]    = {"TEXTURE FILTERING", "video_filter", {"PRESET", "BILINEAR", "TRILINEAR", "ANISO 4X", "ANISO 8X"}, 5},
@@ -52,12 +53,24 @@ const char *video_value_label(unsigned row, unsigned value) {
   return value < video_choice_count(row) ? video_options[row].choices[value] : "";
 }
 
+/* Load the saved preference before the native audio preflight. */
+static int arabic_available = 1;
+static unsigned boot_commentary;
+
+void video_set_arabic_available(int available) {
+  arabic_available = !!available;
+}
+
 unsigned video_choice_count(unsigned row) {
+  if (row == VIDEO_COMMENTARY && !arabic_available) return 1;
   return row < VIDEO_ROW_COUNT ? video_options[row].count : 0;
 }
 
 const char *video_restart_hint(unsigned row, unsigned value) {
-  if (row == VIDEO_FILTER) return "APPLIES AFTER RESTART";
+  if (row == VIDEO_COMMENTARY && !arabic_available) return "ARABIC PACK UNAVAILABLE";
+  if (row == VIDEO_COMMENTARY && value == boot_commentary)
+    return value ? "ARABIC PACK SELECTED" : "ENGLISH PACK SELECTED";
+  if (row == VIDEO_FILTER || row == VIDEO_COMMENTARY) return "APPLIES AFTER RESTART";
   if (row != VIDEO_RESOLUTION) return "";
   switch (value) {
     case DISPLAY_LOW: return "960 X 540 AFTER RESTART";
@@ -97,7 +110,7 @@ int video_save_override(unsigned row, unsigned value) {
   const int result = write_config_values(CONFIG_NAME, row, value);
   if (!result) {
     __atomic_store_n(&config.video[row - VIDEO_RESOLUTION], value, __ATOMIC_RELAXED);
-    if (row != VIDEO_RESOLUTION)
+    if (row != VIDEO_RESOLUTION && row != VIDEO_COMMENTARY)
       __atomic_add_fetch(&video_revision, 1, __ATOMIC_RELEASE);
   }
   pthread_mutex_unlock(&config_write_lock);
@@ -112,6 +125,7 @@ int read_config(const char *file) {
   config.trilinear_filter = 1;
   config.force_gles = 1;
   video_boot_filter = 0;
+  boot_commentary = 0;
 
   FILE *stream = fopen(file, "r");
   if (!stream) {
@@ -145,6 +159,7 @@ int read_config(const char *file) {
   screen_width = display_resolution_width(resolution);
   screen_height = display_resolution_height(resolution);
   video_boot_filter = video_override(VIDEO_FILTER);
+  boot_commentary = video_override(VIDEO_COMMENTARY);
   return fclose(stream);
 }
 

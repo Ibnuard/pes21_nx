@@ -4,13 +4,15 @@
 #include <stdint.h>
 
 typedef enum {
-  VIDEO_GRAPHICS, VIDEO_FPS, VIDEO_PLAYLIST, VIDEO_RESOLUTION, VIDEO_SHARPNESS,
+  VIDEO_GRAPHICS, VIDEO_FPS, VIDEO_PLAYLIST, VIDEO_RESOLUTION, VIDEO_COMMENTARY,
+  VIDEO_SHARPNESS,
   VIDEO_AA, VIDEO_FILTER, VIDEO_MATERIAL, VIDEO_SHADOWS, VIDEO_BLOOM,
   VIDEO_DOF, VIDEO_PLAYER, VIDEO_STADIUM, VIDEO_ROW_COUNT
 } VideoRow;
 
 #define VIDEO_VISIBLE_ROWS 6u
 
+void video_set_arabic_available(int available);
 const char *video_label(unsigned row);
 const char *video_value_label(unsigned row, unsigned value);
 unsigned video_choice_count(unsigned row);

@@ -47,7 +47,7 @@ static inline void scene_runtime_begin(void) {
   FILE *file=fopen("scene-runtime.log","wb");
   if (file) {
 #if PES_MINI_SOCCER_EXPERIMENT
-    fputs("FootballNX scene v178 Mini Soccer session\n",file);
+    fputs("FootballNX scene v182 Mini Soccer session\n",file);
     fputs("performance v177: portrait inbox, hub asset reuse and Story skin matching\n",file);
     fputs("custom leagues v176: player avatars in CYOL packs; supports older packs\n",file);
     fputs("exhibition v173: short pre-pose gestures; models, kits and motion in FootballNX.assets\n",file);
@@ -84,7 +84,7 @@ static inline void scene_runtime_begin(void) {
     fputs("mini v133: single Match entry; Number of Player popup; 1-2 local players before team selection\n",file);
     fputs("mini v131: continuous textured outer ground; urban horizon; forward goal-kick ball with full native run-up\n",file);
 #else
-    fputs("FootballNX scene v178 session\n",file);
+    fputs("FootballNX scene v182 session\n",file);
 #endif
     fputs("video v171: boot resolution presets and individual graphics overrides\n",file);
     fputs("review v173: same-frame scene source across celebration camera cuts; native pause volume controls\n",file);

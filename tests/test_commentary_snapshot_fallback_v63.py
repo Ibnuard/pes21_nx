@@ -100,7 +100,7 @@ enum {EXHIBITION_STRATEGY_START=1,PES_VIRTUAL_CURSOR_NONE=0};
 static unsigned prepared,snapshots,saved,dispatched;
 static unsigned char listener[0x200];static void *listener_value=listener;
 static void **exhibition_flow_listener_instance=&listener_value;
-static int ml_frontend_plan_editor(void){return 0;}
+static int native_office_plan_editor(void){return 0;}
 static int exhibition_gameplan_prepare_matchplan(void){prepared++;return 1;}
 static int exhibition_capture_pre_strategy_squad_snapshot(void){snapshots++;return 1;}
 static int exhibition_rebase_prepared_matchplan(void){saved++;return 1;}

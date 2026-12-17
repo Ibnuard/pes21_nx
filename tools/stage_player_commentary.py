@@ -122,8 +122,8 @@ def rebuild_utf(table: Utf, rows: list[dict], *, compact_blobs: bool = False) ->
     return bytes(out)
 
 
-def validate_mobile_graph(top: Utf) -> dict[str, Utf]:
-    if top.rows[0]["Name"] != "10_PLAYER" or top.rows[0]["AwbFile"] != (0, 0):
+def validate_mobile_graph(top: Utf, *, expected_name="10_PLAYER") -> dict[str, Utf]:
+    if top.rows[0]["Name"] != expected_name or top.rows[0]["AwbFile"] != (0, 0):
         raise ValueError("expected streaming-only mobile player bank")
     tables = {name: top.child(name) for name in TABLES}
     count = len(tables["CueTable"].rows)

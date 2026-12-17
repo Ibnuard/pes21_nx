@@ -10,6 +10,8 @@
 #define PC_ROSTER_PREFIX "Commentary/players-v59/"
 static PcReload player_commentary_reload;
 static uint32_t player_commentary_roster_enabled;
+/* A static language pack still needs the pre-kickoff native Match checks. */
+static uint32_t player_commentary_static_bank;
 static uint32_t player_commentary_failure_reason;
 static uint64_t player_commentary_play_intent, player_commentary_ready_key;
 static uint64_t player_commentary_ready_generation;
@@ -362,7 +364,7 @@ static int player_commentary_roster_resume_pending(void) {
          player_commentary_ready_generation;
 }
 static int player_commentary_roster_play_gate(void) {
-  if (!player_commentary_roster_enabled) return 1;
+  if (!player_commentary_roster_enabled && !player_commentary_static_bank) return 1;
   player_commentary_policy_enter();
   const uint32_t fallback=player_commentary_snapshot_fallback;
   player_commentary_policy_leave();
@@ -379,6 +381,7 @@ static int player_commentary_roster_play_gate(void) {
     player_commentary_roster_invalidate();
     return 0;
   }
+  if (player_commentary_static_bank) return 1;
 #if PES_MINI_SOCCER_EXPERIMENT
   /* Story uses a temporary storage key. A selected-roster name bank would
    * attribute recorded commentary to the club player who owns that key. */

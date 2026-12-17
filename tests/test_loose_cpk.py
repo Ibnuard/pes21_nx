@@ -164,6 +164,8 @@ class RuntimeTests(unittest.TestCase):
 #include <stdlib.h>
 #include <string.h>
 #include "loose_cpk.h"
+#include "commentary_language.h"
+#define scene_runtime_note(...) ((void)0)
 #define debugPrintf(...) ((void)0)
 #define fatal_error(...) abort()
 static void *seen_source; static const char *seen_path;
@@ -200,7 +202,8 @@ int main(int argc,char **argv) {
         path = cls.root/'test.c'
         path.write_text(source)
         subprocess.run([compiler, '-std=c11', '-I', str(ROOT/'source'), str(path),
-                        str(ROOT/'source/loose_cpk.c'), '-o', str(cls.exe)], check=True, capture_output=True)
+                        str(ROOT/'source/loose_cpk.c'), str(ROOT/'source/commentary_language.c'),
+                        '-o', str(cls.exe)], check=True, capture_output=True)
 
     def test_manifest_validation_and_actual_bind_routing(self):
         with tempfile.TemporaryDirectory() as folder:

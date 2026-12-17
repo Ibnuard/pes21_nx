@@ -9,6 +9,7 @@
 
 #include "aaudio_shim.h"
 #include "config.h"
+#include "commentary_language.h"
 #include "custom_playlist.h"
 #include "competition_frontend.h"
 #include "mini_soccer.h"
@@ -769,8 +770,8 @@ static _Alignas(4) uint32_t commentary_sound_cpk_state;
 
 // The mobile binary hardcodes the commentary ACB namespace as cpk_snd/xxx,
 // while its AWB path can inherit an unsupported sound-language sentinel. This
-// port currently ships the English dt510/dt530 pack, so keep loading and match
-// settings on English.
+// namespace is shared by the English pack and the adapted Arabic pair.
+// Only the read paths change at boot. UI language and save IDs stay intact.
 static uint32_t pes_sound_language_english(void) {
   return 0;
 }
@@ -837,10 +838,20 @@ static int32_t (*sound_cri_bind_cpk_original)(void *, void *, const char *,
 static int32_t pes_runtime_cri_bind_cpk(
     void *binder, void *source_binder, const char *path, void *work,
     int32_t work_size, uint32_t *bind_id) {
-  const char *loose = source_binder ? pes_loose_cpk_path(path) : NULL;
+  /* AttachSoundCpk binds dt510 directly and dt530 through the base
+   * archive. Select the physical pair before CRI chooses an I/O backend.
+   * Keep the original bind ID and priorities for native unbind/reload. */
+  const char *selected = commentary_read_path(path);
+  const int redirected = selected != path;
+  const char *loose = !redirected && source_binder ? pes_loose_cpk_path(path) : NULL;
   const int32_t result = sound_cri_bind_cpk_original(
-      binder, loose ? NULL : source_binder, loose ? loose : path,
+      binder, redirected || loose ? NULL : source_binder, loose ? loose : selected,
       work, work_size, bind_id);
+  if (redirected) {
+    char note[160];
+    snprintf(note, sizeof(note), "bind %.64s -> %s result=%d", path, selected, (int)result);
+    scene_runtime_note("commentary", note);
+  }
   if (loose) {
     debugPrintf("loose-cpk: bind %s -> %s result=%d bind=%u\n",
                 path, loose, result, bind_id ? *bind_id : 0);
@@ -12386,7 +12397,7 @@ static uint64_t main_menu_focus_now_ms(void) {
 static void main_menu_video_apply(uint32_t index, uint32_t value) {
   if (index >= VIDEO_RESOLUTION) {
     if (video_save_override(index, value))
-      scene_runtime_note("video settings", "Could not save graphics option");
+      scene_runtime_note("settings", "Could not save option");
     return;
   }
   if (index == 2) {
@@ -19148,6 +19159,10 @@ static void pes_set_real_pad_is_enable(void *pad_input_ptr, uint32_t pad_no,
   }
 }
 
+/* The decoder must never do filesystem I/O. Publish its first verified
+ * Arabic header to the game thread for the bounded session journal. */
+static unsigned arabic_header_verified;
+
 static int custom_playlist_scene_mode(int visible_watch) {
   if (visible_watch || pes_controller_pause_skin_active() ||
       pes_controller_match_result_skin()) return CUSTOM_PLAYLIST_SCENE_OFF;
@@ -19207,6 +19222,10 @@ uintptr_t cobra_pad_apply_input(void *pad_ptr) {
           mla_policy.speech.handle || mla_policy.effect.handle;
     }
     mini_soccer_audio_scene_tick(stamp);
+    if (__atomic_load_n(&arabic_header_verified, __ATOMIC_RELAXED) == 1u) {
+      __atomic_store_n(&arabic_header_verified, 2u, __ATOMIC_RELAXED);
+      scene_runtime_note("commentary", "Arabic stream header accepted by native decoder");
+    }
   }
   if (__atomic_load_n(&portrait_request_kinds, __ATOMIC_ACQUIRE)) {
     const uint32_t kinds = __atomic_exchange_n(&portrait_request_kinds, 0u, __ATOMIC_ACQ_REL);
@@ -20024,6 +20043,65 @@ static void native_pad_lab_enable_exhibition(void) {
   __atomic_store_n(&native_gamepad_lab_autostart, 0, __ATOMIC_RELEASE);
   __atomic_store_n(&native_gamepad_lab_two_player, 0, __ATOMIC_RELEASE);
   debugPrintf("native pad: Exhibition gameplay bridge armed (P1)\n");
+}
+
+/* The pure-ID helper can truncate a new storage ID to another player's
+ * label. Only actual, direct 18-bit owners can use the static Arabic bank. */
+static const char *pes_arabic_player_label(const void *db, const uint32_t *side,
+    const uint64_t *carrier, uint32_t type, uint32_t access) {
+  if (!side || *side > 1u || !carrier || cyol_match_team(*side)) return NULL;
+  uint64_t raw;
+  memcpy(&raw, carrier, sizeof(raw));
+  uint32_t owner = (uint32_t)(raw >> 32);
+  if (!owner || owner > 0x3ffffu) return NULL;
+#if PES_MINI_SOCCER_EXPERIMENT
+  const uint64_t story = __atomic_load_n(&story_profile_match_key, __ATOMIC_ACQUIRE);
+  if (*side == 0 && owner == (uint32_t)(story >> 32)) return NULL;
+#endif
+  return player_commentary_typed_original(db, side, carrier, type, access);
+}
+
+static int pes_arabic_lookup_ready(const so_module *module) {
+  if (!module->load_virtbase || module->load_size < PC_LOOKUP_TYPED_RVA + 16u)
+    return 0;
+  const uint32_t typed[4] = {0xf81c0ff8, 0xa9015bf7, 0xa90253f5, 0xa9037bf3};
+  const uint32_t plt[4] = {0xd002e4d0, 0xf9401e11, 0x9100e210, 0xd61f0220};
+  const uintptr_t base = (uintptr_t)module->load_base;
+  if (memcmp((void *)(base + PC_LOOKUP_TYPED_RVA), typed, sizeof(typed))) return 0;
+  /* CYOL already checked and installed this exact PLT entry. Its custom
+   * sides still use the missing-name route in pes_arabic_player_label. */
+  return cyol_runtime_ready ||
+      !memcmp((void *)(base + PC_LOOKUP_TYPED_PLT_RVA), plt, sizeof(plt));
+}
+
+/* This pair owns all five banks. Never insert English deltas or acquire
+ * leases in the English roster pool. Keep other plaintext audio policies. */
+static int32_t pes_arabic_mount_data(void *data, uint32_t size, void *binder,
+    const char *path, uint16_t flags, uint16_t search, int16_t *id) {
+  const char *name = path ? strrchr(path, '/') : NULL;
+  name = name ? name + 1 : path;
+  const char *language = commentary_bank_language(name, data, size);
+  int32_t result = sound_mount_data_original(data, size, binder, path, flags, search, id);
+  if (language) {
+    char note[112];
+    snprintf(note, sizeof(note), "bank=%s %.32s acb=%u mount=%d", language, name, size, (int)result);
+    scene_runtime_note("commentary", note);
+  }
+  return result;
+}
+
+static int32_t pes_arabic_decode_header(void *decoder, const void *first,
+    int64_t n, const void *second, int64_t m, int64_t *consumed) {
+  if (!decoder || !commentary_plain_header(first, n, second, m))
+    return pes_sound_decode_hca_header(decoder, first, n, second, m, consumed);
+  sound_hca_set_decryption_table(decoder, NULL, 0);
+  const int32_t result = sound_hca_decode_header_original(decoder, first, n, second, m, consumed);
+  if (!result) {
+    unsigned expected = 0;
+    __atomic_compare_exchange_n(&arabic_header_verified, &expected, 1u, 0,
+                                __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+  }
+  return result;
 }
 
 void install_ue4_hooks(so_module *module) {
@@ -22602,6 +22680,8 @@ void install_ue4_hooks(so_module *module) {
       (void *)so_try_find_addr_rx(module,
                              "_ZN3sys10FileBinder7IsReadyEv");
 
+  const int requested_arabic = video_override(VIDEO_COMMENTARY);
+  video_set_arabic_available(0);
   int commentary_hooks_ok = 1;
   const uintptr_t commentary_acb_root =
       (uintptr_t)module->load_base + 0x820f8b7;
@@ -22712,16 +22792,35 @@ void install_ue4_hooks(so_module *module) {
     player_commentary_enabled = player_commentary_catalog_active(
         (const char *)exhibition_player_migration_build_id);
 #endif
+    const int arabic_ready = sound_mount_data_original && sound_hca_decode_header_original &&
+        sound_hca_set_decryption_table && pes_arabic_lookup_ready(module) &&
+        commentary_init(prematch_gameplan_identity_scope(), requested_arabic);
+    video_set_arabic_available(arabic_ready);
     hook_arm64(team_name_label_plt, (uintptr_t)&pes_sound_team_name_label);
-    hook_arm64(mount_data_plt, (uintptr_t)&pes_sound_mount_data);
-    hook_arm64(unmount_data_plt, (uintptr_t)&pes_sound_unmount_data);
-    hook_arm64(hca_decode_header_plt, (uintptr_t)&pes_sound_decode_hca_header);
+    if (commentary_arabic_active()) {
+      player_commentary_enabled = 0;
+      player_commentary_static_bank = 1;
+      player_commentary_typed_original =
+          (void *)((uintptr_t)module->load_virtbase + PC_LOOKUP_TYPED_RVA);
+      hook_arm64((uintptr_t)module->load_base + PC_LOOKUP_TYPED_PLT_RVA,
+                 (uintptr_t)&pes_arabic_player_label);
+      hook_arm64(mount_data_plt, (uintptr_t)&pes_arabic_mount_data);
+      hook_arm64(hca_decode_header_plt, (uintptr_t)&pes_arabic_decode_header);
+      scene_runtime_note("commentary", "v182 Arabic selected, pair verified, awaiting native banks");
+    } else {
+      hook_arm64(mount_data_plt, (uintptr_t)&pes_sound_mount_data);
+      hook_arm64(unmount_data_plt, (uintptr_t)&pes_sound_unmount_data);
+      hook_arm64(hca_decode_header_plt, (uintptr_t)&pes_sound_decode_hca_header);
+      scene_runtime_note("commentary", arabic_ready ? "English active, Arabic available" :
+          "English active, Arabic pack missing or incompatible");
+    }
     debugPrintf("sound: Indonesia commentary identity=%u optional delta=%s\n",
         team_commentary_indonesia_slot, "Commentary/indonesia.nxcp");
     debugPrintf("sound: player commentary catalog=%u optional delta=%s\n",
         player_commentary_enabled, "Commentary/players-v53.nxcp");
-    player_commentary_roster_install(module);
+    if (!commentary_arabic_active()) player_commentary_roster_install(module);
   } else {
+    scene_runtime_note("commentary", "Arabic disabled, native audio hooks unavailable");
     debugPrintf("WARNING: team commentary PLT mismatch; hooks skipped\n");
   }
   debugPrintf("loose-cpk: mode=%s\n",

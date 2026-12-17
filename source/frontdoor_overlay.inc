@@ -785,7 +785,8 @@ static void fd_settings(MasterLeagueRender *ui,const FrontdoorView *v,GLfloat *v
     fd_card(ui,.126f,yy,.748f,.077f,selected,0,verts,quads);
     fd_text(ui,v->rows[i].label,.146f,fd_cap_top(yy+.0385f,.0306f),.429f,.0306f,selected ? -1 : -2,verts,quads);
     fd_rect(ui,.596f,yy+.008f,.263f,.061f,.95f,.975f,1.f,verts,quads);
-    if(!v->rows[i].locked) {
+    if(!v->rows[i].locked && !(v->page==FD_VIDEO &&
+        v->first_row+i==VIDEO_COMMENTARY && video_choice_count(VIDEO_COMMENTARY)==1)) {
       ml_ui_icon(ui,0,.603f,yy+.0165f,.044f,verts,quads);
       ml_ui_icon(ui,1,.827f,yy+.0165f,.044f,verts,quads);
     }

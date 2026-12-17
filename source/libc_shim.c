@@ -33,6 +33,7 @@
 #include <switch.h>
 
 #include "config.h"
+#include "commentary_language.h"
 #include "util.h"
 #include "so_util.h"
 #include "libc_shim.h"
@@ -330,6 +331,7 @@ static int path_is_pak_trace(const char *path) {
 }
 
 int access_fake(const char *path, int mode) {
+  if (!(mode & W_OK)) path = commentary_read_path(path);
   int ret = access(path, mode);
   const char *relative = runtime_relative_path(path);
   if (ret < 0 && relative && relative != path)
@@ -372,6 +374,8 @@ int open_fake(const char *path, int flags, ...) {
     debugPrintf("open(%s) -> fake random device\n", path);
     return FAKE_URANDOM_FD;
   }
+  if (!(flags & (LINUX_O_CREAT | LINUX_O_TRUNC | LINUX_O_APPEND)) && (flags & 3) == O_RDONLY)
+    path = commentary_read_path(path);
   int fd = open(path, convert_open_flags(flags), mode);
   const char *relative = runtime_relative_path(path);
   if (fd < 0 && !(flags & LINUX_O_CREAT) && (flags & 3) == O_RDONLY &&
@@ -416,6 +420,8 @@ int openat_fake(int dirfd, const char *path, int flags, ...) {
     debugPrintf("openat(%s) -> fake random device\n", path);
     return FAKE_URANDOM_FD;
   }
+  if (!(flags & (LINUX_O_CREAT | LINUX_O_TRUNC | LINUX_O_APPEND)) && (flags & 3) == O_RDONLY)
+    path = commentary_read_path(path);
   int fd = open(path, convert_open_flags(flags), mode);
   char upgraded[0x400];
   if (fd < 0 && !(flags & LINUX_O_CREAT) && (flags & 3) == O_RDONLY &&
@@ -533,6 +539,7 @@ static void convert_stat(const struct stat *in, struct bionic_stat *out) {
 
 int stat_fake(const char *path, struct bionic_stat *st) {
   struct stat real;
+  path = commentary_read_path(path);
   int ret = stat(path, &real);
   const char *relative = runtime_relative_path(path);
   if (ret < 0 && relative && relative != path)
@@ -1025,6 +1032,7 @@ static FILE *open_runtime_basename(const char *path, const char *mode,
 // fopen with a large stream buffer for the big archives (.ras/.msf), which issue
 // many small reads/seeks where fsdev round trips would dominate.
 FILE *fopen_fake(const char *path, const char *mode) {
+  if (mode && mode[0] == 'r' && !strchr(mode, '+')) path = commentary_read_path(path);
   if (path && mode && strchr(mode, 'r')) {
     FILE *proc = open_proc_file(path);
     if (proc)
@@ -1148,6 +1156,8 @@ static int index_maybe_exists(const char *path) {
 // Open `path`; on miss, retry with any "assets/" component stripped so that
 // files dropped directly in the game dir resolve as well as ./assets/ ones.
 static FILE *open_asset_with_fallback(const char *path) {
+  /* The Android asset reader uses newlib directly, bypassing fopen_fake. */
+  path = commentary_read_path(path);
   FILE *f = fopen(path, "rb");
   if (f)
     return f;
