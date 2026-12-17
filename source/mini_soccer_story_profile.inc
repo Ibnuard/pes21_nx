@@ -1,3 +1,4 @@
+#include "story_body_palette.h"
 /* Use the stock generic character pipeline for the Story player. The native
  * player ID is a match storage key and must not select its owner's assets. */
 static struct {
@@ -28,6 +29,7 @@ const uint16_t story_profile_montage_base_format[] =
 static struct {
   uint32_t faces, hairs;
   uint32_t face[MINI_STORY_APPEARANCE_LIMIT];
+  uint8_t skin[MINI_STORY_APPEARANCE_LIMIT];
   char hair[MINI_STORY_APPEARANCE_LIMIT][32];
 } story_profile_catalog;
 
@@ -98,6 +100,12 @@ static int mini_story_profile_read_catalog(void) {
   if (!mesh.file) return 0;
   const int model_ok = nx_asset_read_range(&mesh, 0, &model, sizeof(model)) &&
       !memcmp(model.magic, "FNXSP151", 8u);
+  MiniPreviewAsset faces[MINI_STORY_APPEARANCE_LIMIT];
+  if (model_ok && model.faces > MINI_STORY_FACE_COUNT && model.faces <= MINI_STORY_APPEARANCE_LIMIT &&
+      nx_asset_read_range(&mesh, sizeof(model) + 2u * sizeof(*faces), faces, model.faces * sizeof(*faces))) {
+    for (unsigned i = MINI_STORY_FACE_COUNT; i < model.faces; ++i)
+      story_profile_catalog.skin[i] = story_body_palette(faces[i].skin);
+  }
   fclose(mesh.file);
   if (!model_ok) return 0;
   size_t catalog_size;
@@ -259,7 +267,8 @@ static bool mini_story_profile_get_appearance(void *record, void *output) {
   static const uint8_t hair_lengths[] = {0u, 1u, 2u, 3u};
   _Alignas(16) uint8_t appearance[0x48] = {0};
   story_profile_native.defaults(appearance, 0u);
-  uint32_t value = cyol_draw_skin < 6u ? cyol_draw_skin + 1u : skin_presets[face];
+  const unsigned tone = face_preset < story_profile_catalog.faces ? story_profile_catalog.skin[face_preset] : 0u;
+  uint32_t value = cyol_draw_skin < 6u ? cyol_draw_skin + 1u : (tone ? tone : skin_presets[face]);
   story_profile_native.skin(appearance, &value);
   value = face + 1u;
   story_profile_native.face(appearance, &value);

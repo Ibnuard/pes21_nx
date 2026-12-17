@@ -1,5 +1,6 @@
 """Identity and offline reducer contracts; no proprietary fixtures required."""
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -96,7 +97,8 @@ def test_reducer_handles_target_larger_than_welded_source(tmp_path):
 
 
 def test_microscopic_markers_do_not_hide_long_thin_hair_cards(tmp_path):
-    blender=ROOT/'local-debug/lamine-yamal-face-canary/third-party/blender-4.5.13/blender-4.5.13-windows-x64/blender.exe'
+    bundled=ROOT/'local-debug/lamine-yamal-face-canary/third-party/blender-4.5.13/blender-4.5.13-windows-x64/blender.exe'
+    blender=Path(os.environ.get('PESNX_TEST_BLENDER', str(bundled)))
     if not blender.is_file():pytest.skip('Optional local Blender runtime unavailable')
     script=tmp_path/'surface.py'
     script.write_text('''import sys

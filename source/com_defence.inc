@@ -24,6 +24,13 @@ static void (*com_defence_cost_original)(void *, int);
 static void *com_defence_team_ai[2];
 static uint32_t com_defence_installed;
 static uint32_t com_defence_report_count;
+/* Detailed diagnostics open the SD journal. Keep those out of live play in
+ * production. The overlay samples the aggregate counters at a break. */
+#ifdef PERF_TRACE
+#define COM_VERBOSE 1
+#else
+#define COM_VERBOSE 0
+#endif
 static void *(*com_defence_get_team_ai)(const void *, uint32_t);
 static uint32_t (*com_defence_get_cursor)(const void *, uint32_t);
 static void (*com_defence_player_main_original)(void *, void *);
@@ -143,7 +150,7 @@ static void com_defence_cursor_info_ready(void *info) {
   uint32_t corrected = 0;
   for (uint32_t slot = 0; slot < 24u; ++slot)
     corrected += (uint32_t)com_defence_repair_cursor((uint8_t *)info + slot * 0xa0u);
-  if (corrected && com_defence_report_available()) {
+  if (COM_VERBOSE && corrected && com_defence_report_available()) {
     char text[128];
     snprintf(text, sizeof(text), "Finalized %u COM cursors with native CPU ownership", corrected);
     scene_runtime_note("COM defence", text);
@@ -265,7 +272,7 @@ static void *com_defence_live_defender(uint32_t player, void **cursor_out) {
 static void com_defence_player_main(void *player, void *info) {
   void *cursor = NULL;
   if (player && com_defence_live_defender(com_defence_u32(player, 0x18u), &cursor)) {
-    if (com_defence_repair_cursor(cursor) && com_defence_report_available())
+    if (com_defence_repair_cursor(cursor) && COM_VERBOSE && com_defence_report_available())
       scene_runtime_note("COM defence", "Repaired selected COM before native Player::Main input admission");
   }
   com_defence_player_main_original(player, info);
@@ -275,7 +282,7 @@ static uint32_t com_defence_action(void *self, uint32_t *cursor_no,
     const void *input, void *output, const void *pad, void *info) {
   void *cursor = NULL;
   const uint32_t player = input ? com_defence_u32(input, 4u) : UINT32_MAX;
-  void *away = com_defence_live_defender(player, &cursor);
+  void *away = COM_VERBOSE ? com_defence_live_defender(player, &cursor) : NULL;
   const uint32_t result = com_defence_action_original(self, cursor_no, input,
       output, pad, info);
   /* A native CPU indicator does not require a CursorData record. Logging
@@ -317,7 +324,7 @@ static float com_defence_delay_distance(uintptr_t caller, uint32_t player,
    * CpuLevel rows actually add Legend delay, so they are deliberately not
    * copied. Scale the already-calculated native cushion, keeping every level
    * curve, cut direction, surround override, target and geometry constraint. */
-  if (__atomic_fetch_add(&com_defence_distance_reports, 1u, __ATOMIC_RELAXED) < 2u) {
+  if (COM_VERBOSE && __atomic_fetch_add(&com_defence_distance_reports, 1u, __ATOMIC_RELAXED) < 2u) {
     char text[120];
     snprintf(text, sizeof(text), "FL26 distance trial player=%u cut=%u level=%u ratio=0.5",
         player, cut, com_defence_u32(away, 0xa294u));
@@ -360,7 +367,7 @@ static const void *com_defence_cover_data(uintptr_t caller, uint32_t kind,
   memcpy(com_defence_cover_scope, original, sizeof(*com_defence_cover_scope));
   minimum = 2.0f;
   memcpy((uint8_t *)com_defence_cover_scope + 0x88u, &minimum, sizeof(minimum));
-  if (__atomic_fetch_add(&com_defence_cover_reports, 1u, __ATOMIC_RELAXED) < 1u)
+  if (COM_VERBOSE && __atomic_fetch_add(&com_defence_cover_reports, 1u, __ATOMIC_RELAXED) < 1u)
     scene_runtime_note("COM defence", "FL26 cover minimum 5m -> 2m; native geometry retained");
   return com_defence_cover_scope;
 }
@@ -643,7 +650,7 @@ static void com_defence_marks_at(uintptr_t caller, void *self, const void *input
       __atomic_store_n(&com_defence_mark_actors[i], actors[i], __ATOMIC_RELEASE);
     __atomic_store_n(&com_defence_mark_carrier, carrier, __ATOMIC_RELEASE);
     __atomic_store_n(&com_defence_mark_targets, tight, __ATOMIC_RELEASE);
-    if (targets && __atomic_fetch_add(&com_defence_mark_reports, 1u, __ATOMIC_RELAXED) < 3u) {
+    if (targets && COM_VERBOSE && __atomic_fetch_add(&com_defence_mark_reports, 1u, __ATOMIC_RELAXED) < 3u) {
       char text[150];
       snprintf(text, sizeof(text), "v141 level=%u carrier=%u targets=%03x tight=%03x; native marking and cover",
           com_defence_u32(team, 0xa294u), carrier, targets, tight);
@@ -789,7 +796,7 @@ static void com_defence_team(void *self, const void *input, void *team, int mode
   }
   const uint32_t previous = __atomic_exchange_n(&com_defence_support, support, __ATOMIC_ACQ_REL);
   if (support != UINT32_MAX && support != previous &&
-      __atomic_fetch_add(&com_defence_support_reports, 1u, __ATOMIC_RELAXED) < 8u) {
+      COM_VERBOSE && __atomic_fetch_add(&com_defence_support_reports, 1u, __ATOMIC_RELAXED) < 8u) {
     char message[100];
     snprintf(message, sizeof(message), "v145 primary=%u support=%u carrier=%u; cover retained",
         player, support & 255u, support >> 8);
@@ -849,7 +856,7 @@ static void com_defence_matchup(void *self, const void *input, void *team) {
     __atomic_store_n(&com_defence_pressure_player, best, __ATOMIC_RELEASE);
     __atomic_fetch_add(&com_defence_selected_ticks, 1u, __ATOMIC_RELAXED);
     if (best != previous &&
-        __atomic_fetch_add(&com_defence_pressure_reports, 1u, __ATOMIC_RELAXED) < 4u) {
+        COM_VERBOSE && __atomic_fetch_add(&com_defence_pressure_reports, 1u, __ATOMIC_RELAXED) < 4u) {
       char text[160];
       snprintf(text, sizeof(text), "v139 primary=%u role=%u carrier=%u previously_marked=%u level=%u",
           best, com_defence_u32(team, 0x4c00u + (best - 11u) * 4u), carrier,
@@ -857,6 +864,7 @@ static void com_defence_matchup(void *self, const void *input, void *team) {
       scene_runtime_note("COM defence", text);
     }
   }
+  if (!COM_VERBOSE) return;
   const uint32_t ticks = __atomic_load_n(&com_defence_selection_ticks, __ATOMIC_RELAXED);
   if (ticks && ticks % 300u == 0u &&
       __atomic_fetch_add(&com_defence_chain_reports, 1u, __ATOMIC_RELAXED) < 12u) {
@@ -1061,3 +1069,5 @@ unavailable:
   scene_runtime_note("COM defence", "Native ABI mismatch; COM guards not installed");
 }
 #endif
+
+#undef COM_VERBOSE

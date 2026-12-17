@@ -129,6 +129,8 @@ typedef struct {
 void install_ue4_hooks(so_module *module);
 uint32_t pes_controller_stamina_bars(PesStaminaBarSnapshot *bars,
                                      uint32_t capacity);
+void pes_controller_pressure_note(void);
+uint64_t pes_controller_portrait_take_ready(uint32_t side);
 void pes_controller_hud_request_portrait(uint32_t side, uint32_t portrait_id);
 int pes_controller_game_speed_debug(PesGameSpeedDebug *snapshot);
 void pes_controller_friend_press_update(int held, uint64_t now_ms);

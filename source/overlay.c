@@ -1685,10 +1685,14 @@ static void prepare_gameplan_portraits(int active) {
   if (!active)
     return;
 
+  uint64_t ready[2] = {pes_controller_portrait_take_ready(0), pes_controller_portrait_take_ready(1)};
+  if (!(ready[0] | ready[1])) return;
   PesPrematchGameplanPortraitPng *pending[2][40] = {{0}};
   int have_pending = 0;
   for (uint32_t side = 0; side < 2; side++) {
-    for (uint32_t index = 0; index < 40; index++) {
+    while (ready[side]) {
+      const unsigned index = __builtin_ctzll(ready[side]);
+      ready[side] &= ready[side] - 1u;
       pending[side][index] =
           pes_controller_custom_prematch_gameplan_take_portrait_png(side,
                                                                     index);
@@ -2361,15 +2365,19 @@ static void overlay_render(void) {
   } else if(pacing.previous) {
     pacing.previous=0;
     if(pacing.frames>=120) {
-      char message[320];
-      snprintf(message,sizeof(message),"v33 session=%u time=%s stadium=%u day_lite=%u csm=%d weather=%s season=%u frames=%u avg_us=%llu worst_us=%llu over20ms=%u over30ms=%u viewport=%dx%d (presentation intervals)",
+      char message[416];
+      snprintf(message,sizeof(message),"v177 session=%u time=%s stadium=%u day_lite=%u csm=%d weather=%s season=%u frames=%u avg_us=%llu worst_us=%llu over20ms=%u over30ms=%u viewport=%dx%d output=%dx%d p50_upper_us=%llu p95_upper_us=%llu p99_upper_us=%llu (presentation intervals)",
           pacing.session,pacing.day?"DAY":"NIGHT",pacing.stadium,pacing.day_lite,pacing.cascades,
           nx_weather_label(pacing.weather),pacing.season,pacing.frames,
           (unsigned long long)(pacing.total/pacing.frames/1000u),
           (unsigned long long)(pacing.worst/1000u),pacing.over20,pacing.over30,
-          pacing_width,pacing_height);
+          pacing_width,pacing_height,screen_width,screen_height,
+          (unsigned long long)nx_frame_pacing_upper(&pacing,50),
+          (unsigned long long)nx_frame_pacing_upper(&pacing,95),
+          (unsigned long long)nx_frame_pacing_upper(&pacing,99));
       scene_runtime_note("frame pacing",message);
       pes_controller_referee_performance_note();
+      pes_controller_pressure_note();
       memset(&pacing,0,sizeof(pacing));
     }
   }
@@ -2863,10 +2871,13 @@ static void overlay_render(void) {
         competition_display_state == COMPETITION_FRONTEND_MASTER_LEAGUE ||
         competition_display_state == COMPETITION_FRONTEND_MANAGER_DUMMY)));
   manager_render_plan_queue_portraits();
-  for (uint32_t i = 0; i < stamina_bar_count; ++i)
-    if (stamina_bars[i].portrait_id &&
-        !gameplan_portrait_texture(stamina_bars[i].portrait_id))
-      pes_controller_hud_request_portrait(stamina_bars[i].side, stamina_bars[i].portrait_id);
+  GLuint hud_portrait_texture[2] = {0};
+  for (uint32_t i = 0; i < stamina_bar_count; ++i) {
+    const uint32_t side = stamina_bars[i].side, id = stamina_bars[i].portrait_id;
+    if (side >= 2u || !id) continue;
+    hud_portrait_texture[side] = gameplan_portrait_texture(id);
+    if (!hud_portrait_texture[side]) pes_controller_hud_request_portrait(side, id);
+  }
   // A/B helper glyphs share the main-menu button textures. GoalDemo can be the
   // first custom surface in a session, so include it in the upload gate rather
   // than binding two generated-but-empty texture names.
@@ -2895,9 +2906,9 @@ static void overlay_render(void) {
   int quads = 0;
   static MasterLeagueRender frontdoor_ui;
   static MasterLeagueRender editor_ui;
-  memset(&editor_ui,0,sizeof(editor_ui));
+  editor_ui.draw_count = 0;
   static MasterLeagueRender corner_ui;
-  memset(&corner_ui,0,sizeof(corner_ui));
+  corner_ui.draw_count = 0;
   static FrontdoorMenuMotion frontdoor_menu_motion;
   static FrontdoorPage last_menu_motion_page;
   uint64_t hub_keys[2]={0};
@@ -3065,7 +3076,6 @@ static void overlay_render(void) {
   float stamina_fill_rgb[2][3] = {{0}};
   int hud_card_quad[2] = {0}, hud_portrait_quad[2] = {0};
   int hud_badge_quad[2] = {0}, hud_text_quad[2] = {0}, hud_text_count[2] = {0};
-  GLuint hud_portrait_texture[2] = {0};
   RoundedRectStyle hud_card_style[2] = {{0}};
   int cinematic_helper_text_first_quad = 0;
   int cinematic_helper_text_quads = 0;
@@ -3423,7 +3433,6 @@ static void overlay_render(void) {
     hud_card_quad[side] = quads;
     quads += emit_round_rect_quad(card_x, card_y, card_w, card_h, verts + quads * 24);
     hud_portrait_quad[side] = quads;
-    hud_portrait_texture[side] = gameplan_portrait_texture(stamina_bars[i].portrait_id);
     quads += emit_image_rect(portrait_x, card_y + card_h - portrait_size,
                             portrait_size, portrait_size, verts + quads * 24);
     hud_badge_quad[side] = quads;

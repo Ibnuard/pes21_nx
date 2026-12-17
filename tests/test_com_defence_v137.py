@@ -19,12 +19,14 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "source/com_defence.inc"
 
 
-def test_production_pressure_cover_and_regression_scenarios(tmp_path):
+@pytest.mark.parametrize("trace", [False, True])
+def test_production_pressure_cover_and_regression_scenarios(tmp_path, trace):
     compiler = shutil.which("gcc") or shutil.which("clang")
     if not compiler:
         pytest.skip("Host C compiler required for defensive AI adapter")
     exe = tmp_path / "com-v137.exe"
     build = subprocess.run([compiler, "-std=c11", "-O2", "-Wall", "-Wextra",
+        *(["-DPERF_TRACE=1"] if trace else []),
         (ROOT / "tests/test_com_defence_v137.c").as_posix(), "-o", exe.as_posix()],
         capture_output=True, text=True, timeout=60)
     assert build.returncode == 0, build.stdout + build.stderr

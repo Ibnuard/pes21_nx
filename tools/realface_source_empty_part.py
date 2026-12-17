@@ -12,9 +12,13 @@ from realface_pipeline import sha
 
 
 def buried_micro_source_mesh(points,skin_points,skin_faces):
+    return enclosed_source_mesh(points,skin_points,skin_faces,max_span=.15)
+
+
+def enclosed_source_mesh(points,skin_points,skin_faces,*,max_span):
     p=np.asarray(points,dtype=float);v=np.asarray(skin_points,dtype=float);t=np.asarray(skin_faces,dtype=int)
     if (not len(p) or not len(t) or not np.isfinite(p).all() or not np.isfinite(v).all() or
-            np.ptp(p,axis=0).max()>.15):return None
+            np.ptp(p,axis=0).max()>max_span):return None
     center=(p.min(axis=0)+p.max(axis=0))*.5;radius=float(np.linalg.norm(np.ptp(p,axis=0))*.5)
     triangles=v[t];lo=triangles.min(axis=1);hi=triangles.max(axis=1)
     lower=np.linalg.norm(np.maximum(0,np.maximum(lo-center,center-hi)),axis=1)

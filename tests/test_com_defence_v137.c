@@ -317,7 +317,11 @@ static void test_all_position_nomination(void) {
   assert(com_defence_selected_ticks == 1 && com_defence_press_ticks == 1);
   const unsigned logged = messages;
   assert(com_defence_action(player_data, (void *)1, player_input, (void *)2, NULL, (void *)3) == 51);
+#ifdef PERF_TRACE
   assert(messages == logged + 1 && strstr(last, "cursor=0") && strstr(last, "action=51"));
+#else
+  assert(messages == logged);
+#endif
   com_defence_prepare_match();
   assert(!com_defence_selection_ticks && !com_defence_selected_ticks && !com_defence_press_ticks);
 }

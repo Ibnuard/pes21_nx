@@ -42,30 +42,90 @@ static void hub_model_free(HubModel *model) {
   free(model);
 }
 
-static int hub_model_kit(uint32_t key, uint8_t *pixels, size_t bytes) {
+/* Private to the single loader thread. No FILE cursor or shared model pointer
+ * escapes into the renderer. Release the banks on hub exit or context change. */
+typedef struct { uint32_t key, offset, size; } HubKitEntry;
+enum { HUB_SKIN_BYTES = HUB_BODY_W * (HUB_BODY_H - HUB_KIT_H) * 4u };
+static struct {
+  NxAssetFile models, kits;
+  HubKitEntry *directory;
+  uint32_t count;
+  uint8_t *body;
+  size_t body_bytes;
+  /* The last two distinct skin maps cover a HOME and AWAY pair. */
+  uint8_t *skin[2];
+  uint32_t skin_key[2], replace;
+} hub_banks;
+
+static void hub_banks_close(void) {
+  if (hub_banks.models.file) fclose(hub_banks.models.file);
+  if (hub_banks.kits.file) fclose(hub_banks.kits.file);
+  free(hub_banks.directory);
+  free(hub_banks.body);
+  free(hub_banks.skin[0]);
+  free(hub_banks.skin[1]);
+  memset(&hub_banks, 0, sizeof(hub_banks));
+}
+
+static int hub_kit_open(void) {
+  if (hub_banks.directory) return 1;
   const NxAssetFile file = nx_asset_open_production(EXHIBITION_PREVIEW_KITS, 64u*1024u*1024u);
   if (!file.file) return 0;
   struct { char magic[8]; uint32_t count; } header;
-  struct { uint32_t key, offset, size; } entry = {0};
-  int valid = nx_asset_read_range(&file, 0, &header, sizeof(header)) &&
-      !memcmp(header.magic, "FNXKIT02", 8) && header.count && header.count <= 8192u;
-  unsigned low = 0, high = valid ? header.count : 0;
+  HubKitEntry *rows = NULL;
+  if (!nx_asset_read_range(&file, 0, &header, sizeof(header)) ||
+      memcmp(header.magic, "FNXKIT02", 8) || !header.count || header.count > 8192u) goto failed;
+  const size_t bytes = header.count * sizeof(*rows);
+  rows = malloc(bytes);
+  if (!rows || !nx_asset_read_range(&file, sizeof(header), rows, bytes)) goto failed;
+  for (unsigned i = 0; i < header.count; ++i) {
+    if ((i && rows[i-1].key >= rows[i].key) || !rows[i].size ||
+        rows[i].offset < sizeof(header) + bytes || rows[i].offset > file.size ||
+        rows[i].size > file.size - rows[i].offset) goto failed;
+  }
+  hub_banks.kits = file;
+  hub_banks.directory = rows;
+  hub_banks.count = header.count;
+  return 1;
+failed:
+  free(rows);
+  fclose(file.file);
+  return 0;
+}
+
+static int hub_model_kit(uint32_t key, uint8_t *pixels, size_t bytes) {
+  if (!hub_kit_open()) return 0;
+  const int palette = key >= 1u && key <= 6u && bytes == HUB_SKIN_BYTES;
+  if (palette) {
+    for (unsigned i = 0; i < 2; ++i) {
+      if (hub_banks.skin_key[i] != key) continue;
+      memcpy(pixels, hub_banks.skin[i], bytes);
+      return 1;
+    }
+  }
+  unsigned low = 0, high = hub_banks.count;
   while (low < high) {
     const unsigned mid = low + (high - low) / 2u;
-    valid = nx_asset_read_range(&file, sizeof(header) + mid * sizeof(entry),
-                                &entry, sizeof(entry));
-    if (!valid || entry.key == key) break;
-    if (entry.key < key) low = mid + 1u;
+    if (hub_banks.directory[mid].key < key) low = mid + 1u;
     else high = mid;
   }
-  valid = valid && entry.key == key && entry.size && entry.size <= bytes + 1024u &&
-      entry.offset >= sizeof(header) + header.count * sizeof(entry) && entry.offset <= INT32_MAX;
-  uint8_t *compressed = valid ? malloc(entry.size) : NULL;
+  if (low == hub_banks.count) return 0;
+  const HubKitEntry entry = hub_banks.directory[low];
+  if (entry.key != key || entry.size > bytes + 1024u) return 0;
+  uint8_t *compressed = malloc(entry.size);
   unsigned long length = bytes;
-  valid = compressed && nx_asset_read_range(&file, entry.offset, compressed, entry.size) &&
+  const int valid = compressed && nx_asset_read_range(&hub_banks.kits, entry.offset, compressed, entry.size) &&
       uncompress(pixels, &length, compressed, entry.size) == Z_OK && length == bytes;
   free(compressed);
-  fclose(file.file);
+  if (valid && palette) {
+    const unsigned i = hub_banks.replace;
+    if (!hub_banks.skin[i]) hub_banks.skin[i] = malloc(bytes);
+    if (hub_banks.skin[i]) {
+      memcpy(hub_banks.skin[i], pixels, bytes);
+      hub_banks.skin_key[i] = key;
+      hub_banks.replace ^= 1u;
+    }
+  }
   return valid;
 }
 
@@ -73,14 +133,20 @@ static int hub_model_block(const NxAssetFile *file, unsigned slot, HubModel *mod
                            uint32_t id, uint32_t *skin) {
   const ExhibitionPreviewEntry *entry=exhibition_preview_entry(id);
   if (!entry) return 0;
-  uint8_t *data=malloc(entry->raw_size), *compressed=malloc(entry->size);
   unsigned long size=entry->raw_size;
-  const int decoded=data && compressed &&
-      nx_asset_read_range(file,entry->offset,compressed,entry->size) &&
-      uncompress(data,&size,compressed,entry->size)==Z_OK && size==entry->raw_size;
-  free(compressed);
+  uint8_t *data=malloc(size);
+  if (!data) return 0;
   model->blocks[slot/2u]=data;
-  if (!decoded || size<8u) return 0;
+  if (!id && hub_banks.body && size == hub_banks.body_bytes) {
+    memcpy(data, hub_banks.body, size);
+  } else {
+    uint8_t *compressed=malloc(entry->size);
+    const int decoded=compressed &&
+        nx_asset_read_range(file,entry->offset,compressed,entry->size) &&
+        uncompress(data,&size,compressed,entry->size)==Z_OK && size==entry->raw_size;
+    free(compressed);
+    if (!decoded || size<8u) return 0;
+  }
   uint32_t meta[2];
   memcpy(meta,data,sizeof(meta));
   if (id ? (!meta[0] || meta[0]>6u || !meta[1] || meta[1]>2u) : (meta[0] || meta[1]!=2u)) return 0;
@@ -107,7 +173,15 @@ static int hub_model_block(const NxAssetFile *file, unsigned slot, HubModel *mod
     offset+=vertices+track+texture;
   }
   *skin=meta[0];
-  return offset==size;
+  if (offset != size) return 0;
+  if (!id && !hub_banks.body && size <= 512u*1024u) {
+    hub_banks.body = malloc(size);
+    if (hub_banks.body) {
+      memcpy(hub_banks.body, data, size);
+      hub_banks.body_bytes = size;
+    }
+  }
+  return 1;
 }
 
 static int hub_model_custom_head(HubModel *model, const CyolPlayer *player) {
@@ -191,7 +265,9 @@ static HubModel *hub_model_load(uint64_t key, const char **stage) {
   const unsigned member = selected & 255u, kind = selected >> 8;
   const CyolPlayer *profile = custom && member && member <= CYOL_PLAYERS && kind < CYOL_KITS
       ? &custom->players[member - 1u] : NULL;
-  const NxAssetFile file = nx_asset_open_production(EXHIBITION_PREVIEW_MODELS, 96u*1024u*1024u);
+  if (!hub_banks.models.file)
+    hub_banks.models = nx_asset_open_production(EXHIBITION_PREVIEW_MODELS, 96u*1024u*1024u);
+  const NxAssetFile file = hub_banks.models;
   uint32_t skin=0;
   if (!file.file) {
     *stage = "model bank open";
@@ -199,7 +275,6 @@ static HubModel *hub_model_load(uint64_t key, const char **stage) {
     const int loaded = hub_model_block(&file, 0u, model, 0u, &skin) &&
         (profile ? hub_model_custom_head(model, profile) :
                    hub_model_block(&file, 2u, model, selected, &skin));
-    fclose(file.file);
     *stage = loaded ? NULL : "model data";
   }
   const size_t kit_bytes=HUB_BODY_W*HUB_KIT_H*4u;
@@ -237,8 +312,16 @@ static void hub_model_worker(void *unused) {
     memcpy(work, hub_worker.request, sizeof(work));
     const uint32_t epoch = hub_worker.epoch;
     mutexUnlock(&hub_worker.lock);
+    if (epoch != last_epoch || !(work[0] | work[1])) hub_banks_close();
     for (unsigned side = 0; side < 2; ++side) {
       if (work[side] == last[side] && epoch == last_epoch) continue;
+      mutexLock(&hub_worker.lock);
+      const int wanted = hub_worker.request[side] == work[side] && hub_worker.epoch == epoch;
+      mutexUnlock(&hub_worker.lock);
+      if (!wanted) {
+        last[side] = 0;
+        continue;
+      }
       const char *failure = NULL;
       HubModel *model = work[side] ? hub_model_load(work[side], &failure) : NULL;
       last[side] = work[side];
@@ -248,10 +331,10 @@ static void hub_model_worker(void *unused) {
       hub_worker.ready[side] = current ? model : NULL;
       mutexUnlock(&hub_worker.lock);
       hub_model_free(old);
-      if (!current) hub_model_free(model);
-      else if (work[side]) {
+      if (!current) { hub_model_free(model); last[side] = 0; }
+      else if (work[side] && failure) {
         char note[128];
-        snprintf(note, sizeof(note), "%s player=%u uniform=%u side=%u", failure ? failure : "prepared",
+        snprintf(note, sizeof(note), "%s player=%u uniform=%u side=%u", failure,
                  (uint32_t)(work[side] >> 32), (uint32_t)work[side], side);
         scene_runtime_note("exhibition preview",note);
       }

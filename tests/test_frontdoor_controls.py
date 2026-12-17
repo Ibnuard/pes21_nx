@@ -125,6 +125,9 @@ static uint32_t main_menu_2p_team_selector_close_pending, main_menu_2p_team_sele
 static uint32_t main_menu_2p_team_selector_exhibition_mode, main_menu_2p_team_selector_active;
 static uint32_t main_menu_controller_active, main_menu_2p_transition_active, main_menu_2p_transition_kind;
 static unsigned closes, starts;
+static uint32_t main_menu_2p_team_selector_confirmed[2];
+static int cyol_prepare_fixture(void) {assert(0);return 0;}
+static void scene_runtime_note(const char *area,const char *text) {(void)area;(void)text;assert(0);}
 static void main_menu_2p_team_selector_close(void) {closes++; main_menu_2p_team_selector_start_pending=0;}
 static int main_menu_start_exhibition_match(void) {starts++;return 1;}
 static int main_menu_start_two_player_match(void) {starts++;return 1;}
@@ -156,11 +159,14 @@ int main(void) {
 typedef struct {uint32_t portrait_id, byte_count; unsigned char bytes[8];} PesPrematchGameplanPortraitPng;
 static uint32_t league_portrait_requests[5];
 static uintptr_t exhibition_gameplan_portrait_pending[2][40];
+static uint64_t portrait_ready[2];
+static uint32_t portrait_request_kinds;
 static PesPrematchGameplanPortraitPng *live_portrait_cache[2];
 static unsigned polls, requested;
 static void live_gameplan_poll_portraits(void) {polls++;}
 static void live_gameplan_request_portrait(uint32_t id) {requested=id;}
 '''
+        code += function(hooks, 'portrait_publish') + '\n' + function(hooks, 'pes_controller_portrait_take_ready') + '\n'
         code += producer + '\n' + function(hooks, 'league_process_portrait_requests')
         code += r'''
 int main(void) {
@@ -171,7 +177,9 @@ int main(void) {
   pes_controller_league_request_scorer_portrait(5,99);
   assert(!polls && !requested && !exhibition_gameplan_portrait_pending[0][35]);
   league_process_portrait_requests();
-  assert(polls==1 && requested==91);
+  assert(polls==1 && requested==91 && portrait_request_kinds==4);
+  assert(pes_controller_portrait_take_ready(0)==(UINT64_C(1)<<35));
+  assert(!pes_controller_portrait_take_ready(0) && !pes_controller_portrait_take_ready(2));
   PesPrematchGameplanPortraitPng *copy=(void*)exhibition_gameplan_portrait_pending[0][35];
   assert(copy && copy!=&cached && copy->portrait_id==42);free(copy);
   league_process_portrait_requests();assert(polls==1);
@@ -190,13 +198,17 @@ int main(void) {
 #define LIVE_PORTRAIT_CACHE_CAPACITY 2u
 typedef struct {uint32_t portrait_id,byte_count;unsigned char bytes[];} PesPrematchGameplanPortraitPng;
 static uint32_t match_hud_portrait_requests[2];
+static int cyol_is_portrait(uint32_t id) {return id==777;}
 static uintptr_t exhibition_gameplan_portrait_pending[2][40];
+static uint64_t portrait_ready[2];
+static uint32_t portrait_request_kinds;
 static PesPrematchGameplanPortraitPng *live_portrait_cache[2];
 static uint64_t live_portrait_cache_stamp[2],live_portrait_cache_clock;
 static unsigned polls,requested;
 static void live_gameplan_poll_portraits(void) {polls++;}
 static void live_gameplan_request_portrait(uint32_t id) {requested=id;}
 '''
+        code += function(hooks, 'portrait_publish') + '\n' + function(hooks, 'pes_controller_portrait_take_ready') + '\n'
         code += function(hooks, 'pes_controller_hud_request_portrait') + '\n'
         code += function(hooks, 'match_hud_process_portrait_requests') + r'''
 int main(void) {
@@ -207,15 +219,18 @@ int main(void) {
   pes_controller_hud_request_portrait(0,42);
   pes_controller_hud_request_portrait(1,91);
   pes_controller_hud_request_portrait(2,99);
+  pes_controller_hud_request_portrait(0,777);
   assert(!polls && !requested && !exhibition_gameplan_portrait_pending[0][0]);
   match_hud_process_portrait_requests();assert(polls==1 && requested==91);
   PesPrematchGameplanPortraitPng *copy=(void *)exhibition_gameplan_portrait_pending[0][0];
   assert(copy && copy!=cached && copy->portrait_id==42 && copy->byte_count==8 && copy->bytes[7]==93);
-  assert(live_portrait_cache_stamp[0]==1);
+  assert(live_portrait_cache_stamp[0]==1 && portrait_request_kinds==1);
+  assert(pes_controller_portrait_take_ready(0)==1 && !pes_controller_portrait_take_ready(0));
   // A queued copy must survive CPU eviction and a repeated request can safely
   // replace the pending copy without retaining an unbounded linked queue.
   pes_controller_hud_request_portrait(0,42);match_hud_process_portrait_requests();
   copy=(void *)exhibition_gameplan_portrait_pending[0][0];
+  assert(pes_controller_portrait_take_ready(0)==1 && !pes_controller_portrait_take_ready(1));
   free(cached);live_portrait_cache[0]=NULL;
   assert(copy->bytes[7]==93);free(copy);exhibition_gameplan_portrait_pending[0][0]=0;
   match_hud_process_portrait_requests();assert(polls==2);
@@ -252,8 +267,14 @@ typedef int GLint;typedef unsigned GLuint;typedef unsigned GLenum;
 static struct { GLuint player_portrait_texture[3];uint32_t player_portrait_id[3],player_portrait_stamp[3],player_portrait_clock; } gl;
 typedef struct { uint32_t portrait_id,byte_count;unsigned char bytes[]; } PesPrematchGameplanPortraitPng;
 static PesPrematchGameplanPortraitPng *pending_png[2][40];
+static unsigned takes;
+static uint64_t ready_slots[2];
+static uint64_t pes_controller_portrait_take_ready(unsigned side) {
+  uint64_t bits=ready_slots[side];ready_slots[side]=0;return bits;
+}
 static unsigned decoded,uploaded,mips,generated,active=GL_TEXTURE0+2,binding[3]={91,92,93},unpack=4;
 static PesPrematchGameplanPortraitPng *pes_controller_custom_prematch_gameplan_take_portrait_png(unsigned side,unsigned index) {
+  ++takes;
   PesPrematchGameplanPortraitPng *p=pending_png[side][index];pending_png[side][index]=NULL;return p;
 }
 static void glGetIntegerv(GLenum name,GLint *out) { *out=name==GL_ACTIVE_TEXTURE?active:name==GL_UNPACK_ALIGNMENT?unpack:binding[active-GL_TEXTURE0]; }
@@ -270,7 +291,7 @@ static int decode_png_memory(const void *bytes,size_t length,unsigned char **out
   assert(bytes && length==1);decoded++;*out=malloc(1);*w=*h=128;return 1;
 }
 static void queue(unsigned side,unsigned index,unsigned id) {
-  assert(!pending_png[side][index]);
+  assert(!pending_png[side][index]);ready_slots[side]|=UINT64_C(1)<<index;
   PesPrematchGameplanPortraitPng *p=malloc(sizeof(*p)+1);
   p->portrait_id=id;p->byte_count=1;p->bytes[0]=1;pending_png[side][index]=p;
 }
@@ -279,7 +300,12 @@ static void queue(unsigned side,unsigned index,unsigned id) {
             code += function(overlay, name) + '\n'
         code += r'''
 int main(void) {
-  queue(0,0,42);queue(1,0,42);prepare_gameplan_portraits(1);
+  for(unsigned i=0;i<1000;i++) prepare_gameplan_portraits(1);
+  assert(!takes);
+  queue(0,0,42);queue(1,39,42);prepare_gameplan_portraits(0);
+  assert(!takes);
+  prepare_gameplan_portraits(1);
+  assert(takes==2);
   assert(decoded==1 && uploaded==1 && mips==1 && generated==1);
   for(unsigned i=0;i<1000;i++) {queue(0,35,42);prepare_gameplan_portraits(1);}
   assert(decoded==1 && uploaded==1 && mips==1 && generated==1);

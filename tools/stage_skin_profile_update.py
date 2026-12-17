@@ -16,7 +16,7 @@ from prepare_loose_cpk import read_manifest, write_manifest
 from realface_pipeline import sha
 
 
-def stage(source, output, registry, policy):
+def stage(source, output, registry, policy, *, assets=None):
     source, output = Path(source).resolve(), Path(output).resolve()
     if source == output or output.exists():
         raise ValueError('Use a new candidate directory')
@@ -61,6 +61,11 @@ def stage(source, output, registry, policy):
                   cpk_sha256=sha(destination),cpk_members_compared=len(old_rows),
                   changed_members=changed_members,changed_bytes=changed,
                   physique_and_identity_unchanged=True,hardware_tested=False)
+    if assets is not None:
+        from sync_exhibition_skin import paired_assets
+        report['exhibition'] = paired_assets(
+            Path(assets), output/'update/FootballNX.assets', report,
+            destination.with_name('manifest.txt'), policy['source_assets_sha256'])
     (output/'verification.json').write_text(json.dumps(report,indent=2)+'\n')
     return report
 
@@ -68,6 +73,7 @@ def stage(source, output, registry, policy):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for name in ('source','output','registry','policy'):p.add_argument('--'+name,type=Path,required=True)
+    p.add_argument('--assets', type=Path, help='Pair a bank pinned by source_assets_sha256 in the policy')
     a=p.parse_args()
     print(json.dumps(stage(a.source,a.output,json.loads(a.registry.read_text(encoding='utf-8')),
-                           json.loads(a.policy.read_text(encoding='utf-8'))),indent=2))
+                           json.loads(a.policy.read_text(encoding='utf-8')),assets=a.assets),indent=2))

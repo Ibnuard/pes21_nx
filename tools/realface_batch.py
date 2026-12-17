@@ -190,6 +190,9 @@ def classify_documents(documents):
 
 def reference_hashes(config):
     files = {str(HERE / name): sha(HERE / name) for name in CODE}
+    if config.get('fl27_source_repair'):
+        for name in ('realface_fl27_repair.py', 'realface_source_empty_part.py'):
+            files[str(HERE / name)] = sha(HERE / name)
     for name in ('blender', 'skeleton_contract', 'native_rig', 'cooked_rig',
                  'template_eye', 'template_eye_texture', 'native_neck', 'native_body'):
         p = Path(config[name])
@@ -271,6 +274,9 @@ def prepare_player(config, inv, p, references, names):
         for part in ('face', 'hair'):
             fmdl = next(source.rglob(part + '_high.fmdl'))
             models[part] = load_fmdl(fmdl, Path(config['fmdl_parser']))
+        if config.get('fl27_source_repair'):
+            from realface_fl27_repair import adapt
+            write(folder / 'source-repair.json', adapt(models))
         textures = folder / 'textures'
         textures.mkdir()
         for name in ('face_bsm_alp.png', 'hair_parts_bsm_alp.png'):

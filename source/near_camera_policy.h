@@ -33,14 +33,18 @@ typedef struct {
   uint64_t gpu_samples, gpu_ns, gpu_worst_ns;
   uint64_t intervals[NX_NEAR_BINS];
 } NxNearWindow;
+static inline unsigned nx_interval_bin(uint64_t interval) {
+  unsigned bin=0;
+  while(bin<NX_NEAR_BINS-1 && interval>(uint64_t)nx_near_bin_us[bin]*1000u) ++bin;
+  return bin;
+}
+
 static inline void nx_near_accumulate(NxNearWindow *w,const NxNearFrame *f,
     uint64_t interval,uint64_t swap,uint64_t span) {
   ++w->frames; w->interval_ns+=interval; w->swap_ns+=swap; w->span_ns+=span;
   if (interval>w->worst_ns) w->worst_ns=interval;
   w->over20+=interval>20000000u; w->over30+=interval>30000000u;
-  unsigned bin=0;
-  while(bin<NX_NEAR_BINS-1 && interval>(uint64_t)nx_near_bin_us[bin]*1000u) ++bin;
-  ++w->intervals[bin];
+  ++w->intervals[nx_interval_bin(interval)];
 #define ADD(field) w->work.field+=f->field
   ADD(draws); ADD(elements); ADD(draw_ns); ADD(uploads); ADD(bytes);
   ADD(upload_ns); ADD(maps); ADD(mapped_bytes); ADD(flushes);
@@ -52,14 +56,19 @@ static inline void nx_near_accumulate(NxNearWindow *w,const NxNearFrame *f,
 }
 /* Quantile bucket upper bounds, not exact per-frame percentiles. The last
  * bucket uses the observed worst so even >1s stalls are not underreported. */
-static inline uint64_t nx_near_quantile_upper(const NxNearWindow *w,unsigned percent) {
-  if (!w->frames || percent>100u || !percent) return 0;
-  const uint64_t rank=w->frames/100u*percent+(w->frames%100u*percent+99u)/100u;
+static inline uint64_t nx_interval_quantile_upper(const uint64_t *bins, uint64_t frames,
+                                                  uint64_t worst_ns, unsigned percent) {
+  if (!frames || percent>100u || !percent) return 0;
+  const uint64_t rank=frames/100u*percent+(frames%100u*percent+99u)/100u;
   uint64_t count=0;
   for (unsigned i=0;i<NX_NEAR_BINS;++i) {
-    count+=w->intervals[i];
-    if (count>=rank) return i==NX_NEAR_BINS-1 ? (w->worst_ns+999u)/1000u : nx_near_bin_us[i];
+    count+=bins[i];
+    if (count>=rank) return i==NX_NEAR_BINS-1 ? (worst_ns+999u)/1000u : nx_near_bin_us[i];
   }
   return 0;
+}
+
+static inline uint64_t nx_near_quantile_upper(const NxNearWindow *w,unsigned percent) {
+  return nx_interval_quantile_upper(w->intervals, w->frames, w->worst_ns, percent);
 }
 #endif

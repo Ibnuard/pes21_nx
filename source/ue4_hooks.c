@@ -8041,11 +8041,29 @@ static void live_gameplan_poll_portraits(void) {
 }
 
 static _Alignas(4) uint32_t match_hud_portrait_requests[2];
+static uint32_t portrait_request_kinds;
+static uint64_t portrait_ready[2];
+_Static_assert(PREMATCH_GAMEPLAN_MAX_PLAYERS == 40u, "portrait inbox layout");
+
+/* Publish the pointer before its bit. The consumer claims bits before taking
+ * pointers. A racing replacement may leave a stale bit, never a lost slot. */
+static void portrait_publish(uint32_t side, uint32_t slot, void *copy) {
+  free((void *)__atomic_exchange_n(&exhibition_gameplan_portrait_pending[side][slot],
+                                    (uintptr_t)copy, __ATOMIC_ACQ_REL));
+  __atomic_fetch_or(&portrait_ready[side], UINT64_C(1) << slot, __ATOMIC_RELEASE);
+}
+
+uint64_t pes_controller_portrait_take_ready(uint32_t side) {
+  if (side >= 2u || !__atomic_load_n(&portrait_ready[side], __ATOMIC_ACQUIRE)) return 0;
+  return __atomic_exchange_n(&portrait_ready[side], 0, __ATOMIC_ACQ_REL);
+}
 
 void pes_controller_hud_request_portrait(uint32_t side, uint32_t portrait_id) {
   /* Render thread: IDs only. Native files and the CPU LRU have one owner. */
-  if (side < 2u && portrait_id && !cyol_is_portrait(portrait_id))
+  if (side < 2u && portrait_id && !cyol_is_portrait(portrait_id)) {
     __atomic_store_n(&match_hud_portrait_requests[side], portrait_id, __ATOMIC_RELEASE);
+    __atomic_fetch_or(&portrait_request_kinds, 1u, __ATOMIC_RELEASE);
+  }
 }
 
 static void match_hud_process_portrait_requests(void) {
@@ -8065,9 +8083,7 @@ static void match_hud_process_portrait_requests(void) {
       PesPrematchGameplanPortraitPng *copy = malloc(bytes);
       if (!copy) break;
       memcpy(copy, cached, bytes);
-      free((void *)__atomic_exchange_n(
-          &exhibition_gameplan_portrait_pending[side][0], (uintptr_t)copy,
-          __ATOMIC_ACQ_REL));
+      portrait_publish(side, 0, copy);
       live_portrait_cache_stamp[i] = ++live_portrait_cache_clock;
       found = 1;
       break;
@@ -8080,8 +8096,10 @@ static void match_hud_process_portrait_requests(void) {
  * game thread. Separate slots avoid HUD requests starving the visible rows. */
 static _Alignas(4) uint32_t editor_portrait_requests[2][9];
 void pes_controller_editor_request_portrait(uint32_t side, uint32_t slot, uint32_t id) {
-  if (side < 2u && slot < 9u && id)
+  if (side < 2u && slot < 9u && id) {
     __atomic_store_n(&editor_portrait_requests[side][slot], id, __ATOMIC_RELEASE);
+    __atomic_fetch_or(&portrait_request_kinds, 2u, __ATOMIC_RELEASE);
+  }
 }
 static void editor_process_portrait_requests(void) {
   uint32_t ids[2][9], any=0;
@@ -8101,8 +8119,7 @@ static void editor_process_portrait_requests(void) {
       PesPrematchGameplanPortraitPng *copy=malloc(bytes);
       if(!copy)break;
       memcpy(copy,cached,bytes);
-      free((void *)__atomic_exchange_n(&exhibition_gameplan_portrait_pending[side][30u+slot],
-          (uintptr_t)copy,__ATOMIC_ACQ_REL));
+      portrait_publish(side, 30u+slot, copy);
       live_portrait_cache_stamp[i]=++live_portrait_cache_clock;
       found=1;break;
     }
@@ -8215,8 +8232,7 @@ static int prematch_gameplan_load_portrait(uint32_t side, uint32_t index,
       void *copy = malloc(bytes);
       if (!copy) return 0;
       memcpy(copy, cached, bytes);
-      free((void *)__atomic_exchange_n(&exhibition_gameplan_portrait_pending[side][index],
-          (uintptr_t)copy, __ATOMIC_ACQ_REL));
+      portrait_publish(side, index, copy);
       return 1;
     }
     live_gameplan_request_portrait(portrait_id);
@@ -8292,10 +8308,7 @@ static int prematch_gameplan_load_portrait(uint32_t side, uint32_t index,
   memcpy(portrait->bytes, body, size);
   live_gameplan_cache_portrait(portrait);
   exhibition_sys_file_release(file);
-  const uintptr_t previous = __atomic_exchange_n(
-      &exhibition_gameplan_portrait_pending[side][index], (uintptr_t)portrait,
-      __ATOMIC_ACQ_REL);
-  free((void *)previous);
+  portrait_publish(side, index, portrait);
   debugPrintf("native 2P Game Plan: portrait side=%u slot=%u id=%u file=%u "
               "bytes=%u\n",
               side, index, portrait_id, file_id, (unsigned int)size);
@@ -12737,12 +12750,14 @@ static int main_menu_start_exhibition_match(void) {
 }
 
 static void main_menu_2p_team_selector_process_pending(void) {
-  if (__atomic_exchange_n(&main_menu_2p_team_selector_close_pending, 0,
+  if (__atomic_load_n(&main_menu_2p_team_selector_close_pending, __ATOMIC_ACQUIRE) &&
+      __atomic_exchange_n(&main_menu_2p_team_selector_close_pending, 0,
                           __ATOMIC_ACQ_REL)) {
     main_menu_2p_team_selector_close();
     return;
   }
-  if (!__atomic_exchange_n(&main_menu_2p_team_selector_start_pending, 0,
+  if (!__atomic_load_n(&main_menu_2p_team_selector_start_pending, __ATOMIC_ACQUIRE) ||
+      !__atomic_exchange_n(&main_menu_2p_team_selector_start_pending, 0,
                            __ATOMIC_ACQ_REL))
     return;
   const int exhibition_mode =
@@ -12820,7 +12835,8 @@ static void exhibition_prematch_hub_admit(void) {
 }
 
 static void main_menu_2p_prematch_hub_process_pending(void) {
-  if (__atomic_exchange_n(&main_menu_2p_native_uniform_close_pending, 0,
+  if (__atomic_load_n(&main_menu_2p_native_uniform_close_pending, __ATOMIC_ACQUIRE) &&
+      __atomic_exchange_n(&main_menu_2p_native_uniform_close_pending, 0,
                           __ATOMIC_ACQ_REL))
     main_menu_2p_native_uniform_close();
 
@@ -13527,8 +13543,10 @@ void pes_controller_league_request_scorer_portrait(uint32_t slot,
                                                    uint32_t portrait_id) {
   /* Called by the render thread. It must not poll native files or read the
    * game-thread LRU: eviction there frees the cached PNG. Coalesce per slot. */
-  if (slot < 5u && portrait_id)
+  if (slot < 5u && portrait_id) {
     __atomic_store_n(&league_portrait_requests[slot], portrait_id, __ATOMIC_RELEASE);
+    __atomic_fetch_or(&portrait_request_kinds, 4u, __ATOMIC_RELEASE);
+  }
 }
 
 static void league_process_portrait_requests(void) {
@@ -13550,9 +13568,7 @@ static void league_process_portrait_requests(void) {
       PesPrematchGameplanPortraitPng *copy = malloc(size);
       if (!copy) break;
       memcpy(copy, cached, size);
-      free((void *)__atomic_exchange_n(
-          &exhibition_gameplan_portrait_pending[0][35u + slot],
-          (uintptr_t)copy, __ATOMIC_ACQ_REL));
+      portrait_publish(0, 35u + slot, copy);
       found = 1;
       break;
     }
@@ -15749,7 +15765,8 @@ static uint32_t pes_match_scoreboard_need_disp(void *screen) {
 }
 
 static void match_pause_dispatch_pending(void) {
-  if (!__atomic_exchange_n(&match_pause_request_pending, 0,
+  if (!__atomic_load_n(&match_pause_request_pending, __ATOMIC_ACQUIRE) ||
+      !__atomic_exchange_n(&match_pause_request_pending, 0,
                            __ATOMIC_ACQ_REL) ||
       !match_task_manager_get_instance || !match_task_manager_push_msg_event)
     return;
@@ -19157,8 +19174,8 @@ uintptr_t cobra_pad_apply_input(void *pad_ptr) {
 #if PES_MINI_SOCCER_EXPERIMENT
   mini_soccer_check_setup();
 #endif
-  const uint32_t menu_confirm = __atomic_exchange_n(
-      &main_menu_confirm_pending, 0, __ATOMIC_ACQ_REL);
+  const uint32_t menu_confirm = __atomic_load_n(&main_menu_confirm_pending, __ATOMIC_ACQUIRE)
+      ? __atomic_exchange_n(&main_menu_confirm_pending, 0, __ATOMIC_ACQ_REL) : 0;
   if (menu_confirm && pes_main_menu_controller_active() &&
       !pes_controller_start_prompt(NULL, NULL)) {
     /* Controller A is also delivered through the mobile/menu tap bridge.
@@ -19175,16 +19192,28 @@ uintptr_t cobra_pad_apply_input(void *pad_ptr) {
   }
   main_menu_2p_team_selector_refresh_ratings();
   main_menu_2p_team_selector_process_pending();
-  { const uint64_t stamp=scene_runtime_ms();ManagerLeagueAudioFrame frame;
-    manager_client_audio_frame(&frame,stamp);
-    if(competition_frontend_state()!=COMPETITION_FRONTEND_MANAGER_DUMMY)frame.visible_watch=0;
+  {
+    static int manager_pending;
+    const uint64_t stamp = scene_runtime_ms();
+    const int manager_live = competition_frontend_state() == COMPETITION_FRONTEND_MANAGER_DUMMY;
+    ManagerLeagueAudioFrame frame = {.monotonic_ms = stamp};
+    if (manager_live) manager_client_audio_frame(&frame, stamp);
     custom_playlist_native_tick(custom_playlist_scene_mode(frame.visible_watch),stamp);
-    manager_league_audio_publish(&frame);manager_league_audio_native_pump(stamp);
+    /* Keep retrying a final stop if the audio callback held the mixer lock. */
+    if (manager_live || manager_pending) {
+      manager_league_audio_publish(&frame);
+      manager_league_audio_native_pump(stamp);
+      manager_pending = manager_live || mla_watch_active || mla_policy.bed.handle ||
+          mla_policy.speech.handle || mla_policy.effect.handle;
+    }
     mini_soccer_audio_scene_tick(stamp);
   }
-  league_process_portrait_requests();
-  match_hud_process_portrait_requests();
-  editor_process_portrait_requests();
+  if (__atomic_load_n(&portrait_request_kinds, __ATOMIC_ACQUIRE)) {
+    const uint32_t kinds = __atomic_exchange_n(&portrait_request_kinds, 0u, __ATOMIC_ACQ_REL);
+    if (kinds & 4u) league_process_portrait_requests();
+    if (kinds & 1u) match_hud_process_portrait_requests();
+    if (kinds & 2u) editor_process_portrait_requests();
+  }
   player_commentary_roster_tick();
   main_menu_2p_prematch_hub_process_pending();
   // Cobra::Pad::Update runs on the match game thread every frame, including
@@ -19667,6 +19696,20 @@ extern void ue4_object_initializer_resize_hook(void);
 #include "friend_press.inc"
 #include "native_skill_controls.inc"
 #include "com_defence.inc"
+
+void pes_controller_pressure_note(void) {
+  static uint32_t last_reported;
+  const uint32_t count = __atomic_load_n(&com_defence_selection_ticks, __ATOMIC_RELAXED);
+  if (!count || count == last_reported) return;
+  last_reported = count;
+  char text[160];
+  snprintf(text, sizeof(text), "v177 nominations=%u unmarked=%u selected=%u commands=%u press=%u",
+      count, __atomic_load_n(&com_defence_unmarked_ticks, __ATOMIC_RELAXED),
+      __atomic_load_n(&com_defence_selected_ticks, __ATOMIC_RELAXED),
+      __atomic_load_n(&com_defence_command_ticks, __ATOMIC_RELAXED),
+      __atomic_load_n(&com_defence_press_ticks, __ATOMIC_RELAXED));
+  scene_runtime_note("COM pressure chain", text);
+}
 #include "native_pad_lab.inc"
 #if PES_MINI_SOCCER_EXPERIMENT
 #include "mini_soccer_pitch.inc"

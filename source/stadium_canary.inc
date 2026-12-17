@@ -132,6 +132,10 @@ static void stadium_loaded_canary(void *loader) {
   void *carrier = NULL, *carrier_actor = NULL;
   int previous_canary = 0;
   unsigned native_shells = 0, imported_shells = 0;
+  // Index the existing actor snapshot. Only the carrier can change mesh below.
+  enum { KEEP_ACTOR, SHELL_ACTOR, MINI_RESIDUE };
+  uint8_t visibility[4096];
+  memset(visibility, KEEP_ACTOR, (size_t)actors.num);
   for (int32_t i = 0; i < actors.num; ++i) {
     void *actor = ((void **)actors.data)[i];
     if (!actor) continue;
@@ -141,15 +145,17 @@ static void stadium_loaded_canary(void *loader) {
     void *mesh = *(void **)((char *)component + 0x5b0);
     char name[96];
     if (!mesh || !stadium_object_name(mesh, name)) continue;
-    if (stadium_shell_member(name)) ++native_shells;
-    if (stadium_imported_mesh(name)) { previous_canary = 1; ++imported_shells; }
+    if (stadium_shell_member(name)) { ++native_shells; visibility[i] = SHELL_ACTOR; }
+    const int imported = stadium_imported_mesh(name);
+    if (imported) { previous_canary = 1; ++imported_shells; }
 #if PES_MINI_SOCCER_EXPERIMENT
+    if (stadium_mini_residue(name)) visibility[i] = MINI_RESIDUE;
     if (mini_arena_mesh(name)) {
       previous_canary = 1; ++imported_shells;
       carrier = component; carrier_actor = actor;
     }
 #endif
-    if (!strcmp(name, "st029_b") || stadium_imported_mesh(name)) {
+    if (!strcmp(name, "st029_b") || imported) {
       carrier = component; carrier_actor = actor;
     }
   }
@@ -202,6 +208,7 @@ static void stadium_loaded_canary(void *loader) {
   }
   const uint64_t asset_done=scene_runtime_ms();
   int cleared_lods=0;
+  uint64_t detached=asset_done, swapped=asset_done, drained=asset_done, attached=asset_done;
   const int mesh_changed=*(void **)((char *)carrier+0x5b0)!=replacement;
   if (mesh_changed) {
   // SetStaticMesh alone retains the old component's per-instance LOD data.
@@ -211,6 +218,7 @@ static void stadium_loaded_canary(void *loader) {
   // audited layout is two 8-byte weak object pointers (component and world).
   _Alignas(16) uint64_t registration[2] = {0};
   stadium_reregister_begin(registration, carrier);
+  detached=scene_runtime_ms();
   stadium_set_mobility(carrier, 2);
   if (!stadium_set_mesh(carrier, replacement) &&
       *(void **)((char *)carrier + 0x5b0) != replacement) {
@@ -223,8 +231,10 @@ static void stadium_loaded_canary(void *loader) {
   }
   // Release queues GPU work. Finish it before native LOD destructors free the
   // old pre-culled index buffers, override colours and baked-light references.
+  swapped=scene_runtime_ms();
   stadium_release_resources(carrier);
   stadium_flush_rendering(0);
+  drained=scene_runtime_ms();
   cleared_lods=stadium_set_lod_count(carrier, 0, 0);
   stadium_set_forced_lod(carrier, 0);
   stadium_empty_materials(carrier);
@@ -235,23 +245,16 @@ static void stadium_loaded_canary(void *loader) {
   // Crowd motion is UV-only and does not change bounds or vertex positions.
   stadium_set_mobility(carrier, 0);
   stadium_reregister_end(registration);
+  attached=scene_runtime_ms();
   } // Repeated LoadedCall for the same mesh needs no GPU drain/re-registration.
   stadium_hide_actor(carrier_actor, 0);
   for (int32_t i = 0; i < actors.num; ++i) {
     void *actor = ((void **)actors.data)[i];
     if (!actor || actor == carrier_actor) continue;
-    void *component = stadium_actor_component(actor);
-    if (!component) continue;
-    void *mesh = *(void **)((char *)component + 0x5b0);
-    char name[96];
-    if (!mesh || !stadium_object_name(mesh, name)) continue;
 #if PES_MINI_SOCCER_EXPERIMENT
-    if (stadium_mini_residue(name)) {
-      stadium_hide_actor(actor, mini);
-      continue;
-    }
+    if (visibility[i] == MINI_RESIDUE) stadium_hide_actor(actor, mini);
 #endif
-    if (stadium_shell_member(name))
+    if (visibility[i] == SHELL_ACTOR)
       stadium_hide_actor(actor, !stadium_uses_native_shell(requested)
 #if PES_MINI_SOCCER_EXPERIMENT
                          || mini
@@ -264,12 +267,14 @@ static void stadium_loaded_canary(void *loader) {
                    mini ? 0u :
 #endif
                    requested, __ATOMIC_RELEASE);
-  char timing[160];
-  snprintf(timing,sizeof(timing),"load ms: native=%llu actors=%llu asset=%llu apply=%llu replaced=%d",
+  char timing[256];
+  snprintf(timing,sizeof(timing),"load ms: native=%llu actors=%llu asset=%llu apply=%llu replaced=%d detach=%llu swap=%llu drain=%llu attach=%llu",
       (unsigned long long)(native_done-started),
       (unsigned long long)(asset_begin-native_done),
       (unsigned long long)(asset_done-asset_begin),
-      (unsigned long long)(scene_runtime_ms()-asset_done),mesh_changed);
+      (unsigned long long)(scene_runtime_ms()-asset_done),mesh_changed,
+      (unsigned long long)(detached-asset_done),(unsigned long long)(swapped-detached),
+      (unsigned long long)(drained-swapped),(unsigned long long)(attached-drained));
   scene_runtime_note("stadium",timing);
   snprintf(timing,sizeof(timing),"%s applied; mesh=%s caches=%s",
       entry->label,entry->mesh,

@@ -1,6 +1,7 @@
 static void nx_loading_emit(MasterLeagueRender *ui,const NxLoadingView *v,
     uint64_t now_ms,GLfloat *verts,int *quads) {
-  memset(ui,0,sizeof(*ui));if(!v->token)return;
+  ui->draw_count = 0;
+  if (!v->token) return;
   ml_ui_rect(ui,0,0,1,1,.015f,.035f,.09f,.74f,-1,0,1,verts,quads);
   ml_ui_panel(ui,v->title,ML_HEADER_MANAGER,.245f,.325f,.510f,.355f,0,verts,quads);
   /* A bounded 12-dot indicator reuses the existing rounded UI primitives. */

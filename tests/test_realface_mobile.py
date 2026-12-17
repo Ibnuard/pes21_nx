@@ -1,3 +1,4 @@
+import os
 import sys
 from pathlib import Path
 import numpy as np
@@ -139,7 +140,8 @@ def test_reduced_skin_retains_smooth_source_normals(tmp_path):
     import shutil
     import subprocess
     root=Path(__file__).resolve().parents[1]
-    blender=root/'local-debug/lamine-yamal-face-canary/third-party/blender-4.5.13/blender-4.5.13-windows-x64/blender.exe'
+    bundled=root/'local-debug/lamine-yamal-face-canary/third-party/blender-4.5.13/blender-4.5.13-windows-x64/blender.exe'
+    blender=Path(os.environ.get('PESNX_TEST_BLENDER', str(bundled)))
     module=root/'local-inputs/meshoptimizer-tools-v1/node_modules/meshoptimizer/meshopt_simplifier.js'
     node=shutil.which('node')
     if not blender.is_file() or not module.is_file() or not node:
@@ -174,7 +176,8 @@ for loop,normal in zip(obj.data.loops,obj.data.corner_normals):
 def test_skin_visibility_removes_enclosed_rigid_geometry_only(tmp_path):
     import subprocess
     root=Path(__file__).resolve().parents[1]
-    blender=root/'local-debug/lamine-yamal-face-canary/third-party/blender-4.5.13/blender-4.5.13-windows-x64/blender.exe'
+    bundled=root/'local-debug/lamine-yamal-face-canary/third-party/blender-4.5.13/blender-4.5.13-windows-x64/blender.exe'
+    blender=Path(os.environ.get('PESNX_TEST_BLENDER', str(bundled)))
     if not blender.is_file():pytest.skip('Optional local Blender runtime unavailable')
     script=tmp_path/'exterior.py'
     script.write_text('''import sys
@@ -204,7 +207,8 @@ assert not any(set(p.vertices)=={8,9,10} for p in obj.data.polygons)
 def test_anterior_eye_patch_faces_the_light_and_retains_iris_depth(tmp_path):
     import subprocess
     root=Path(__file__).resolve().parents[1]
-    blender=root/'local-debug/lamine-yamal-face-canary/third-party/blender-4.5.13/blender-4.5.13-windows-x64/blender.exe'
+    bundled=root/'local-debug/lamine-yamal-face-canary/third-party/blender-4.5.13/blender-4.5.13-windows-x64/blender.exe'
+    blender=Path(os.environ.get('PESNX_TEST_BLENDER', str(bundled)))
     if not blender.is_file():pytest.skip('Optional local Blender runtime unavailable')
     script=tmp_path/'eye-front.py'
     script.write_text('''import sys

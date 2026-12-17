@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 import re
 
-FIELDS = ('stadium', 'day', 'weather', 'season', 'quality', 'home', 'away', 'camera', 'zone', 'viewport')
+FIELDS = ('stadium', 'day', 'weather', 'season', 'quality', 'home', 'away', 'camera', 'zone', 'viewport', 'output')
 
 
 def read_case(path, allow_partial=False):
@@ -21,7 +21,7 @@ def read_case(path, allow_partial=False):
     sessions = []
     compile_failures, link_failures, quality_policies = [], [], []
     for line in data.decode('utf-8-sig', errors='replace').splitlines():
-        session = re.fullmatch(r'FootballNX scene v(\d+) session', line)
+        session = re.fullmatch(r'FootballNX scene v(\d+)(?: Mini Soccer)? session', line)
         if session:
             sessions.append(int(session[1]))
         if line.startswith('GL compile failed:'):

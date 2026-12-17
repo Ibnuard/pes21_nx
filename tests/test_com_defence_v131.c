@@ -88,7 +88,12 @@ static void test_admission(void) {
   unsigned char input[0x50] = {0}; word(input, 4, 15);
   for (unsigned i = 0; i < 50; ++i)
     assert(com_defence_action(player_data, (void *)1, input, (void *)2, (void *)(uintptr_t)(i & 1), (void *)3) == 51);
-  assert(action_calls == 50 && messages == 13); /* repair + 12 transitions */
+  assert(action_calls == 50);
+#ifdef PERF_TRACE
+  assert(messages == 13); /* repair + 12 transitions */
+#else
+  assert(messages == 0); /* no live SD logging */
+#endif
   com_defence_prepare_match();
   assert(!com_defence_team_ai[0] && !com_defence_team_ai[1]);
   assert(!com_defence_admission_reports && !com_defence_distance_reports);
@@ -127,7 +132,11 @@ static void test_distance(void) {
       assert(com_defence_delay_distance(0x6711dd4, 15, cut, 7) == 3.5f);
     }
   }
+#ifdef PERF_TRACE
   assert(messages == 2); /* bounded once per fixture */
+#else
+  assert(messages == 0);
+#endif
   word(away, 0xa294, 600);
   assert(com_defence_delay_distance(0x6711dd4, 15, 3, 0.5f) == .25f);
   assert(com_defence_delay_distance(0x6711dd4, 15, 3, 32) == 16);

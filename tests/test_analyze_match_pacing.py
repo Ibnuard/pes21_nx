@@ -9,6 +9,18 @@ SPEC.loader.exec_module(M)
 
 
 class PacingAnalysisTests(unittest.TestCase):
+    def test_shipping_session_and_output_resolution_are_preserved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'scene.log'
+            path.write_text('FootballNX scene v177 Mini Soccer session\n' + ''.join(
+                'frame pacing: v177 frames=600 avg_us=16667 worst_us=24000 over20ms=1 '
+                f'over30ms=0 viewport=1024x576 output={output} p99_upper_us=18000\n'
+                for output in ('1280x720', '1920x1080')))
+            report = M.read_case(path)
+            self.assertEqual(report['startup']['session_versions'], [177])
+            self.assertEqual(len(report['groups']), 2)
+            self.assertEqual(report['groups'][0]['max_window_p99_upper_us'], 18000)
+
     def test_cold_and_warm_startup_records_do_not_invent_cache_or_visibility(self):
         with tempfile.TemporaryDirectory() as tmp:
             cold, warm = Path(tmp)/'cold.log', Path(tmp)/'warm.log'

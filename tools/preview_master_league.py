@@ -33,6 +33,9 @@ def main(output=None, *, geometry_only=False):
 #include <math.h>
 #include "efootball_font_atlas.h"
 #include "badge_atlas.h"
+#include "custom_leagues.h"
+unsigned cyol_league_count(void) { return 0; }
+unsigned cyol_team_count(void) { return 0; }
 #include "fl26_league_catalog_generated.h"
 typedef float GLfloat;
 typedef unsigned int GLuint;
@@ -52,7 +55,7 @@ enum { FNX_BUTTON_FRAME, FNX_BUTTON_FILL, FNX_BUTTON_GLOSS, FNX_BUTTON_TEXT };
     funcs=['emit_image_rect_uv','emit_image_rect','emit_round_rect_quad','emit_triangle',
            'efootball_raster_level','efootball_raster_height','efootball_raster_width',
            'efootball_raster_advances','measure_efootball_line_mode','emit_efootball_line_mode',
-           'fnx_button_color','emit_badge']
+           'fnx_button_color','overlay_badge_height','emit_badge']
     driver=r'''
 static void dump(const char *name) {
   static GLfloat vertices[16000*24];

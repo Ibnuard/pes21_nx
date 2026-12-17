@@ -41,6 +41,10 @@ C_PREFIX = r'''
 #include "fl26_league_catalog_generated.h"
 #include "efootball_font_atlas.h"
 #include "badge_atlas.h"
+#include "custom_leagues.h"
+/* Synthetic previews have only built-in teams. */
+unsigned cyol_league_count(void) { return 0; }
+unsigned cyol_team_count(void) { return 0; }
 #include "switch_button_assets.h"
 #include "main_menu_layout.h"
 #include "ue4_hooks.h"
@@ -247,7 +251,7 @@ def build_driver(source, logos=()):
     gl_struct = "static struct {" + between(source, "// text-overlay GL objects, created lazily on first draw\nstatic struct {", "} gl;") + "} gl;"
     helpers = ["efootball_raster_level", "efootball_raster_height", "efootball_raster_width",
         "efootball_raster_advances", "measure_efootball_line_mode", "emit_efootball_line_mode",
-        "emit_badge", "emit_image_rect_uv", "emit_image_rect", "emit_round_rect_quad", "emit_triangle",
+        "overlay_badge_height", "emit_badge", "emit_image_rect_uv", "emit_image_rect", "emit_round_rect_quad", "emit_triangle",
         "use_rounded_rect", "fnx_button_color"]
     ui_helpers = ["ml_ui_draw", "ml_ui_rect", "ml_ui_text", "ml_ui_image", "ml_ui_button",
         "ml_ui_center_text", "ml_ui_unread", "ml_ui_art", "ml_ui_symbol", "ml_ui_icon", "ml_ui_frame", "ml_ui_rank_change",
